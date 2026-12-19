@@ -54,9 +54,9 @@
 
 namespace {
 
-const char *const KEYS_CAPTURE[] = { "mode", "out", "sizes", "warmup", "shots", "root-check" };
-const char *const KEYS_MOVIE[] = { "mode", "out", "seconds", "fps", "camera", "path" };
-const char *const KEYS_PERF[] = { "mode", "out", "seconds", "warmup", "camera", "path", "allow-static" };
+const char *const KEYS_CAPTURE[] = { "mode", "out", "sizes", "warmup", "shots", "root-check", "window" };
+const char *const KEYS_MOVIE[] = { "mode", "out", "seconds", "fps", "camera", "path", "window" };
+const char *const KEYS_PERF[] = { "mode", "out", "seconds", "warmup", "camera", "path", "allow-static", "window" };
 
 template <size_t N>
 bool _key_allowed(const char *const (&p_keys)[N], const String &p_key) {
@@ -66,6 +66,13 @@ bool _key_allowed(const char *const (&p_keys)[N], const String &p_key) {
 		}
 	}
 	return false;
+}
+
+Array _size_to_array(const Size2i &p_value) {
+	Array result;
+	result.push_back(p_value.width);
+	result.push_back(p_value.height);
+	return result;
 }
 
 Array _vector3_to_array(const Vector3 &p_value) {
@@ -294,6 +301,11 @@ Error ReviewHarnessOptions::parse(const Vector<String> &p_args, ReviewHarnessOpt
 			} else {
 				options.root_check_shot = value;
 			}
+		} else if (key == "window") {
+			if (!parse_size(value, options.window_size)) {
+				r_error = vformat("%swindow must be WIDTHxHEIGHT (each %d-%d), got \"%s\".", prefix, MIN_SIZE, MAX_SIZE, value);
+				return ERR_INVALID_PARAMETER;
+			}
 		} else if (key == "allow-static") {
 			if (value == "1" || value == "true") {
 				options.allow_static = true;
@@ -454,6 +466,17 @@ SubViewport *ReviewHarness::create_capture_viewport(const Viewport *p_settings_s
 	return viewport;
 }
 
+ReviewHarness::WindowCheck ReviewHarness::check_window(const Size2i &p_expected, const Size2i &p_actual, bool p_recording, int p_corrections_done, int p_max_corrections) {
+	if (p_expected == Size2i() || p_actual == p_expected) {
+		return WINDOW_OK;
+	}
+	// A frame recorded at the wrong size cannot be taken back, so a change while recording fails.
+	if (p_recording || p_corrections_done >= p_max_corrections) {
+		return WINDOW_FAIL;
+	}
+	return WINDOW_CORRECT;
+}
+
 String ReviewHarness::capture_file_name(const String &p_shot_name, const Size2i &p_size) {
 	return vformat("%s_%dx%d.png", p_shot_name, p_size.width, p_size.height);
 }
@@ -520,12 +543,12 @@ Dictionary ReviewHarness::_base_meta() const {
 	if (is_inside_tree()) {
 		// The window's real pixel size (3D renders at this size). get_visible_rect() would give the
 		// canvas_items stretch base size instead.
-		const Size2i window_size = get_tree()->get_root()->get_size();
-		Array window;
-		window.push_back(window_size.width);
-		window.push_back(window_size.height);
-		meta["window_size"] = window;
+		meta["window_size"] = _size_to_array(get_tree()->get_root()->get_size());
 	}
+	// The size --sanchaek-window asked for (null when unguarded), and every time the guard acted.
+	meta["window_expected"] = options.window_size == Size2i() ? Variant() : Variant(_size_to_array(options.window_size));
+	meta["window_corrections"] = window_corrections;
+	meta["window_events"] = window_events.duplicate(true);
 	meta["frames_drawn"] = int64_t(Engine::get_singleton()->get_frames_drawn());
 	meta["process_frames"] = int64_t(Engine::get_singleton()->get_process_frames());
 
@@ -553,6 +576,65 @@ bool ReviewHarness::_write_json(const String &p_path, const Variant &p_data, con
 	return true;
 }
 
+Dictionary ReviewHarness::_window_event(const Size2i &p_size, const String &p_action) const {
+	DisplayServer *ds = DisplayServer::get_singleton();
+	const DisplayServerEnums::WindowID id = DisplayServerEnums::MAIN_WINDOW_ID;
+	const int screen = ds->window_get_current_screen(id);
+	const Rect2i usable = ds->screen_get_usable_rect(screen);
+	Dictionary event;
+	event["action"] = p_action;
+	event["frame"] = int64_t(Engine::get_singleton()->get_frames_drawn());
+	event["size"] = _size_to_array(p_size);
+	event["expected"] = _size_to_array(options.window_size);
+	event["position"] = _size_to_array(ds->window_get_position(id));
+	event["mode"] = int(ds->window_get_mode(id));
+	event["screen"] = screen;
+	event["screen_size"] = _size_to_array(ds->screen_get_size(screen));
+	event["screen_usable_rect"] = vformat("%d,%d %dx%d", usable.position.x, usable.position.y, usable.size.width, usable.size.height);
+	event["screen_dpi"] = ds->screen_get_dpi(screen);
+	event["screen_scale"] = double(ds->screen_get_scale(screen));
+	event["focused"] = ds->window_is_focused(id);
+	print_line(vformat("%s: window %s at frame %d: %dx%d (expected %dx%d), position %s, mode %d, screen %d (%s, usable %s, %d dpi)", LOG_PREFIX, p_action,
+			int64_t(event["frame"]), p_size.width, p_size.height, options.window_size.width, options.window_size.height, ds->window_get_position(id),
+			int(event["mode"]), screen, ds->screen_get_size(screen), String(event["screen_usable_rect"]), int(event["screen_dpi"])));
+	return event;
+}
+
+bool ReviewHarness::_guard_window(bool p_recording) {
+	if (options.window_size == Size2i() || state == STATE_DONE) {
+		return true;
+	}
+	const Size2i actual = get_tree()->get_root()->get_size();
+	switch (check_window(options.window_size, actual, p_recording, window_corrections)) {
+		case WINDOW_OK: {
+			return true;
+		}
+		case WINDOW_CORRECT: {
+			window_corrections++;
+			window_events.push_back(_window_event(actual, vformat("resized_back_%d", window_corrections)));
+			DisplayServer *ds = DisplayServer::get_singleton();
+			if (ds->window_get_mode(DisplayServerEnums::MAIN_WINDOW_ID) != DisplayServerEnums::WINDOW_MODE_WINDOWED) {
+				ds->window_set_mode(DisplayServerEnums::WINDOW_MODE_WINDOWED, DisplayServerEnums::MAIN_WINDOW_ID);
+			}
+			ds->window_set_size(options.window_size, DisplayServerEnums::MAIN_WINDOW_ID);
+			// Every warm-up frame must be drawn at the guarded size, so start the warm-up again.
+			warmup_start_frame = Engine::get_singleton()->get_frames_drawn();
+			warmup_frames_done = 0;
+			return false;
+		}
+		case WINDOW_FAIL: {
+			window_events.push_back(_window_event(actual, "failed"));
+			if (p_recording) {
+				_fail(EXIT_CODE_WINDOW, vformat("The root window changed to %dx%d while recording; it must stay %dx%d (--sanchaek-window). Something outside Godot resized it.", actual.width, actual.height, options.window_size.width, options.window_size.height));
+			} else {
+				_fail(EXIT_CODE_WINDOW, vformat("The root window is %dx%d, not %dx%d (--sanchaek-window), after %d resize request(s). The window manager or the screen size does not allow that size.", actual.width, actual.height, options.window_size.width, options.window_size.height, window_corrections));
+			}
+			return false;
+		}
+	}
+	return false;
+}
+
 void ReviewHarness::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_READY: {
@@ -563,6 +645,10 @@ void ReviewHarness::_notification(int p_what) {
 			// before the first frame: the first recorded movie frame then shows playback time 0.
 			if (_setup()) {
 				state = (options.mode == ReviewHarnessOptions::MODE_MOVIE) ? STATE_RECORD : STATE_WARMUP;
+				if (options.window_size != Size2i()) {
+					window_events.push_back(_window_event(get_tree()->get_root()->get_size(), "start"));
+					_guard_window(false); // Nothing is drawn yet, so a wrong size can still be corrected.
+				}
 			}
 		} break;
 		case NOTIFICATION_PROCESS: {
@@ -728,6 +814,16 @@ bool ReviewHarness::_setup_review_camera(Node *p_scene) {
 }
 
 void ReviewHarness::_process_frame() {
+	// The size checked here is the size this iteration draws at: window events are handled before
+	// the process step and the frame is drawn after it.
+	bool recording = false;
+	if (state == STATE_RECORD) {
+		// Movie frame 1 is drawn after this step, so before it nothing has been recorded yet.
+		recording = options.mode != ReviewHarnessOptions::MODE_MOVIE || movie_frames_done > 0;
+	}
+	if (state != STATE_SETUP && !_guard_window(recording)) {
+		return;
+	}
 	switch (state) {
 		case STATE_SETUP: {
 			if (_setup()) {
@@ -767,6 +863,20 @@ void ReviewHarness::_process_frame() {
 void ReviewHarness::_record_capture() {
 	Array images;
 	const int64_t frame = int64_t(Engine::get_singleton()->get_frames_drawn());
+	// The root check is the one capture that depends on the window, so check it before writing anything.
+	Ref<Image> root_image;
+	if (root_check_camera != nullptr) {
+		root_image = get_tree()->get_root()->get_texture()->get_image();
+		if (root_image.is_null() || root_image->is_empty()) {
+			_fail(EXIT_CODE_RENDERER, "The root window returned no image for the root check.");
+			return;
+		}
+		if (options.window_size != Size2i() && root_image->get_size() != options.window_size) {
+			window_events.push_back(_window_event(root_image->get_size(), "failed"));
+			_fail(EXIT_CODE_WINDOW, vformat("The root check rendered %dx%d, not %dx%d (--sanchaek-window).", root_image->get_width(), root_image->get_height(), options.window_size.width, options.window_size.height));
+			return;
+		}
+	}
 	for (const CaptureTarget &target : capture_targets) {
 		Ref<Image> image = target.viewport->get_texture()->get_image();
 		if (image.is_null() || image->is_empty()) {
@@ -799,11 +909,7 @@ void ReviewHarness::_record_capture() {
 	meta["images"] = images;
 
 	if (root_check_camera != nullptr) {
-		Ref<Image> image = get_tree()->get_root()->get_texture()->get_image();
-		if (image.is_null() || image->is_empty()) {
-			_fail(EXIT_CODE_RENDERER, "The root window returned no image for the root check.");
-			return;
-		}
+		Ref<Image> image = root_image;
 		image->convert(Image::FORMAT_RGB8);
 		const Size2i size = image->get_size();
 		const String file_name = "root_" + capture_file_name(root_check_camera->get_name(), size);

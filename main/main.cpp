@@ -738,12 +738,17 @@ Error Main::test_setup() {
 	bool tests_exist = DirAccess::dir_exists_absolute(OS::get_singleton()->get_cwd().path_join("tests").path_join("data"));
 	if (!tests_exist) {
 		if (OS::get_singleton()->get_cwd().ends_with("bin")) {
-			// Likely running from `bin`, try changing cwd:
-			OS::get_singleton()->set_cwd(OS::get_singleton()->get_cwd().get_base_dir());
-			tests_exist = DirAccess::dir_exists_absolute(OS::get_singleton()->get_cwd().path_join("tests").path_join("data"));
+			const String parent_dir = OS::get_singleton()->get_cwd().get_base_dir();
+			if (DirAccess::dir_exists_absolute(parent_dir.path_join("tests").path_join("data"))) {
+				// Likely running from `<godot_repo>/bin`, switch cwd to repo root:
+				OS::get_singleton()->set_cwd(parent_dir);
+				tests_exist = true;
+				WARN_PRINT("Tests should be run from the Godot source repository root, working directory was changed to " + OS::get_singleton()->get_cwd());
+			}
 		}
-		ERR_FAIL_COND_V_MSG(!tests_exist, FAILED, "Test data not found, tests should be run from the Godot source repository root.");
-		WARN_PRINT("Tests should be run from the Godot source repository root, working directory was changed to " + OS::get_singleton()->get_cwd());
+		if (!tests_exist) {
+			print_verbose("Upstream tests/data directory not found in working directory (" + OS::get_singleton()->get_cwd() + "); continuing initialization for self-contained module tests.");
+		}
 	}
 
 	// From `Main::setup2()`.
@@ -944,7 +949,9 @@ int Main::test_entrypoint(int argc, char *argv[], bool &tests_need_run) {
 #ifdef TESTS_ENABLED
 			// TODO: need to come up with different test contexts.
 			// Not every test requires high-level functionality like `ClassDB`.
-			test_setup();
+			if (test_setup() != OK) {
+				return EXIT_FAILURE;
+			}
 			int status = test_main(argc, argv);
 			test_cleanup();
 			return status;

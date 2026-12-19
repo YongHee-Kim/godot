@@ -30,7 +30,10 @@
 
 #include "register_types.h"
 
+#include "review_camera_3d.h"
+#include "review_harness.h"
 #include "sanchaek_config.h"
+#include "sanchaek_scene_tree.h"
 
 #include "core/object/class_db.h"
 
@@ -40,6 +43,9 @@ void initialize_sanchaek_module(ModuleInitializationLevel p_level) {
 	}
 
 	GDREGISTER_CLASS(SanChaekConfig);
+	GDREGISTER_CLASS(ReviewCamera3D);
+	GDREGISTER_CLASS(SanChaekSceneTree);
+	GDREGISTER_INTERNAL_CLASS(ReviewHarness);
 }
 
 void uninitialize_sanchaek_module(ModuleInitializationLevel p_level) {

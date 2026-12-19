@@ -55,6 +55,8 @@ class Viewport;
 //   --sanchaek-path=<name>               movie/perf: Path3D node name to use as the review path
 //   --sanchaek-root-check=<shot>         capture: also save the root window's render of <shot>
 //   --sanchaek-allow-static=1            perf: allow a scene with no ReviewCamera3D (static view)
+//   --sanchaek-window=WxH                capture/movie/perf: the size the root window must have (see
+//                                        ReviewHarness::check_window); omit when only SubViewport stills matter
 struct ReviewHarnessOptions {
 	enum Mode {
 		MODE_NONE,
@@ -80,6 +82,7 @@ struct ReviewHarnessOptions {
 	String path_name;
 	String root_check_shot;
 	bool allow_static = false;
+	Size2i window_size; // (0, 0): the root window's size is not guarded.
 
 	static bool has_harness_args(const Vector<String> &p_args);
 	// Returns OK and fills `r_options`, or an error code with a one-line reason in `r_error`.
@@ -100,10 +103,19 @@ public:
 		EXIT_CODE_RENDERER = 3,
 		EXIT_CODE_SCENE = 4,
 		EXIT_CODE_IO = 5,
+		EXIT_CODE_WINDOW = 6, // The root window could not be kept at --sanchaek-window.
+	};
+
+	// What to do when the root window's size is checked (every process frame, before it is drawn).
+	enum WindowCheck {
+		WINDOW_OK, // No guarded size, or the window has it.
+		WINDOW_CORRECT, // Wrong size before recording: resize it back and restart the warm-up.
+		WINDOW_FAIL, // Wrong size while recording, or no corrections left: exit EXIT_CODE_WINDOW.
 	};
 
 	static constexpr const char *LOG_PREFIX = "SANCHAEK_HARNESS";
 	static constexpr int MAX_SCENE_WAIT_FRAMES = 10;
+	static constexpr int MAX_WINDOW_CORRECTIONS = 3;
 
 	struct CaptureTarget {
 		Camera3D *shot = nullptr;
@@ -124,6 +136,10 @@ private:
 	int setup_wait_frames = 0;
 	uint64_t warmup_start_frame = 0;
 	int warmup_frames_done = 0;
+
+	// Window guard.
+	int window_corrections = 0;
+	Array window_events;
 
 	// Capture.
 	LocalVector<CaptureTarget> capture_targets;
@@ -154,6 +170,10 @@ private:
 	void _finish_ok(const String &p_message);
 
 	void _process_frame();
+	// Checks the root window against --sanchaek-window. Returns false when this frame must not
+	// continue (the window was resized back and the warm-up restarted, or the run failed).
+	bool _guard_window(bool p_recording);
+	Dictionary _window_event(const Size2i &p_size, const String &p_action) const;
 	bool _setup();
 	bool _setup_capture(Node *p_scene);
 	bool _setup_review_camera(Node *p_scene);
@@ -182,6 +202,8 @@ public:
 	static SubViewport *create_capture_viewport(const Viewport *p_settings_source, const Camera3D *p_shot, const Size2i &p_size);
 	static String capture_file_name(const String &p_shot_name, const Size2i &p_size);
 	static Dictionary renderer_info();
+	// The window guard's decision; pure, so it can be unit tested. `p_expected` (0, 0) means unguarded.
+	static WindowCheck check_window(const Size2i &p_expected, const Size2i &p_actual, bool p_recording, int p_corrections_done, int p_max_corrections = MAX_WINDOW_CORRECTIONS);
 
 	void configure(const ReviewHarnessOptions &p_options);
 	const ReviewHarnessOptions &get_options() const;

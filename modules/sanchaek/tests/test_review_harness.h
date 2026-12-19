@@ -160,6 +160,49 @@ TEST_CASE("[sanchaek] ReviewHarnessOptions rejects malformed arguments") {
 	CHECK(rejects({ "--sanchaek-mode=perf", "--sanchaek-out=/tmp/p.json", "--sanchaek-fps=30" }));
 }
 
+TEST_CASE("[sanchaek] ReviewHarnessOptions parses and rejects --sanchaek-window") {
+	ReviewHarnessOptions options;
+	REQUIRE(parses({ "--sanchaek-mode=capture", "--sanchaek-out=/tmp/x" }, options));
+	CHECK(options.window_size == Size2i()); // Unguarded unless asked for.
+
+	REQUIRE(parses({ "--sanchaek-mode=capture", "--sanchaek-out=/tmp/x", "--sanchaek-root-check=shot_front", "--sanchaek-window=960x540" }, options));
+	CHECK(options.window_size == Size2i(960, 540));
+	REQUIRE(parses({ "--sanchaek-mode=movie", "--sanchaek-out=/tmp/m", "--sanchaek-window=1920x1080" }, options));
+	CHECK(options.window_size == Size2i(1920, 1080));
+	REQUIRE(parses({ "--sanchaek-mode=perf", "--sanchaek-out=/tmp/p.json", "--sanchaek-window=1280x720" }, options));
+	CHECK(options.window_size == Size2i(1280, 720));
+
+	CHECK(rejects({ "--sanchaek-mode=perf", "--sanchaek-out=/tmp/p.json", "--sanchaek-window=" }));
+	CHECK(rejects({ "--sanchaek-mode=perf", "--sanchaek-out=/tmp/p.json", "--sanchaek-window=1920" }));
+	CHECK(rejects({ "--sanchaek-mode=perf", "--sanchaek-out=/tmp/p.json", "--sanchaek-window=8x8" }));
+	CHECK(rejects({ "--sanchaek-mode=perf", "--sanchaek-out=/tmp/p.json", "--sanchaek-window=9000x540" }));
+	CHECK(rejects({ "--sanchaek-mode=perf", "--sanchaek-out=/tmp/p.json", "--sanchaek-window=wide" }));
+	CHECK(rejects({ "--sanchaek-mode=perf", "--sanchaek-out=/tmp/p.json", "--sanchaek-window=960x540", "--sanchaek-window=960x540" }));
+}
+
+TEST_CASE("[sanchaek] ReviewHarness window guard corrects before recording and fails while recording") {
+	CHECK(int(ReviewHarness::EXIT_CODE_WINDOW) == 6);
+	CHECK(ReviewHarness::MAX_WINDOW_CORRECTIONS == 3);
+	const Size2i want(960, 540);
+
+	// Unguarded, or the right size: nothing to do, whatever the phase.
+	CHECK(ReviewHarness::check_window(Size2i(), Size2i(681, 372), false, 0) == ReviewHarness::WINDOW_OK);
+	CHECK(ReviewHarness::check_window(Size2i(), Size2i(681, 372), true, 99) == ReviewHarness::WINDOW_OK);
+	CHECK(ReviewHarness::check_window(want, want, false, 0) == ReviewHarness::WINDOW_OK);
+	CHECK(ReviewHarness::check_window(want, want, true, 3) == ReviewHarness::WINDOW_OK);
+
+	// The sizes seen in G01-F01-T04/T05: corrected before recording while corrections remain.
+	CHECK(ReviewHarness::check_window(want, Size2i(681, 372), false, 0) == ReviewHarness::WINDOW_CORRECT);
+	CHECK(ReviewHarness::check_window(want, Size2i(1354, 782), false, 2) == ReviewHarness::WINDOW_CORRECT);
+	CHECK(ReviewHarness::check_window(Size2i(1920, 1080), Size2i(1919, 1080), false, 1) == ReviewHarness::WINDOW_CORRECT);
+
+	// No corrections left, or already recording: fail (never accept a wrong size).
+	CHECK(ReviewHarness::check_window(want, Size2i(681, 372), false, 3) == ReviewHarness::WINDOW_FAIL);
+	CHECK(ReviewHarness::check_window(want, Size2i(681, 372), true, 0) == ReviewHarness::WINDOW_FAIL);
+	CHECK(ReviewHarness::check_window(Size2i(1920, 1080), Size2i(1919, 1080), true, 0) == ReviewHarness::WINDOW_FAIL);
+	CHECK(ReviewHarness::check_window(want, Size2i(681, 372), false, 0, 0) == ReviewHarness::WINDOW_FAIL);
+}
+
 TEST_CASE("[sanchaek] ReviewHarness renderer guard only accepts Compatibility on OpenGL") {
 	String error;
 	CHECK(ReviewHarness::check_renderer("gl_compatibility", "opengl3", error));

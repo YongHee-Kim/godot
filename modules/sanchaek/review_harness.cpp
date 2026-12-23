@@ -31,6 +31,7 @@
 #include "review_harness.h"
 
 #include "review_camera_3d.h"
+#include "zone_visibility_3d.h"
 #include "sanchaek_config.h"
 
 #include "core/config/engine.h"
@@ -758,6 +759,7 @@ bool ReviewHarness::_setup_capture(Node *p_scene) {
 		return false;
 	}
 
+	ZoneVisibility3D::disable_all(p_scene); // The shots are drawn at the same time, from different zones.
 	const Viewport *root = get_tree()->get_root();
 	for (Camera3D *shot : shots) {
 		for (const Size2i &size : options.sizes) {

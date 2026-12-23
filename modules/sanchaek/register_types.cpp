@@ -30,6 +30,7 @@
 
 #include "register_types.h"
 
+#include "mirror_3d.h"
 #include "review_camera_3d.h"
 #include "review_harness.h"
 #include "sanchaek_config.h"
@@ -56,6 +57,7 @@ void initialize_sanchaek_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(ReviewCamera3D);
 	GDREGISTER_CLASS(SanChaekSceneTree);
 	GDREGISTER_CLASS(ZoneVisibility3D);
+	GDREGISTER_CLASS(Mirror3D);
 	GDREGISTER_INTERNAL_CLASS(ReviewHarness);
 }
 

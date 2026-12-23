@@ -30,6 +30,7 @@
 
 #include "sanchaek_scene_tree.h"
 
+#include "graphics_options.h"
 #include "review_harness.h"
 
 #include "core/config/engine.h"
@@ -51,7 +52,9 @@ void SanChaekSceneTree::initialize() {
 		args.push_back(arg);
 	}
 	if (!ReviewHarnessOptions::has_harness_args(args)) {
-		return; // A normal run: behave exactly like SceneTree.
+		GraphicsOptions::use_user_file();
+		uses_user_options = true;
+		return; // A normal run: otherwise exactly like SceneTree.
 	}
 
 	ReviewHarnessOptions options;
@@ -74,6 +77,12 @@ void SanChaekSceneTree::initialize() {
 	harness->set_name("SanChaekReviewHarness");
 	harness->configure(options);
 	get_root()->add_child(harness, false, Node::INTERNAL_MODE_BACK);
+}
+
+void SanChaekSceneTree::_notification(int p_notification) {
+	if (p_notification == NOTIFICATION_APPLICATION_FOCUS_IN && uses_user_options) {
+		GraphicsOptions::refresh_user_file();
+	}
 }
 
 ReviewHarness *SanChaekSceneTree::get_review_harness() const {

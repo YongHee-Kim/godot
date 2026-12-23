@@ -36,7 +36,8 @@ class ReviewHarness;
 
 // SanChaek's main loop, selected with `application/run/main_loop_type="SanChaekSceneTree"`.
 //
-// Without `--sanchaek-*` user arguments it is a plain SceneTree. With them (for example
+// Without `--sanchaek-*` user arguments it is a plain SceneTree that reads the player's graphics options
+// (GraphicsOptions). With them (for example
 // `godot --path game res://scene.tscn -- --sanchaek-mode=capture --sanchaek-out=<dir>`) it
 // parses the arguments, refuses any renderer other than Compatibility, and adds a
 // ReviewHarness that runs the capture, movie or perf job and quits with its exit code.
@@ -44,8 +45,10 @@ class SanChaekSceneTree : public SceneTree {
 	GDCLASS(SanChaekSceneTree, SceneTree);
 
 	ReviewHarness *harness = nullptr;
+	bool uses_user_options = false;
 
 protected:
+	void _notification(int p_notification);
 	static void _bind_methods();
 
 public:

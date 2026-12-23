@@ -30,6 +30,8 @@
 
 #include "zone_visibility_3d.h"
 
+#include "mirror_3d.h"
+
 #include "core/config/engine.h"
 #include "core/object/class_db.h"
 #include "scene/3d/camera_3d.h"
@@ -60,6 +62,7 @@ void ZoneVisibility3D::_collect(Node *p_node, const Transform3D &p_to_local) {
 	if (geometry != nullptr) {
 		Item item;
 		item.id = geometry->get_instance_id();
+		item.mirror = Object::cast_to<Mirror3D>(p_node) != nullptr;
 		const AABB box = (p_to_local * geometry->get_global_transform()).xform(geometry->get_aabb()).grow(TOUCH_MARGIN);
 		for (uint32_t i = 0; i < parsed.size(); i++) {
 			if (parsed[i].box.intersects(box)) {
@@ -82,17 +85,33 @@ void ZoneVisibility3D::_find_zones(const Vector3 &p_position, LocalVector<int> &
 	}
 }
 
-void ZoneVisibility3D::_show_all() {
-	for (Item &item : items) {
-		if (item.hidden) {
-			GeometryInstance3D *geometry = ObjectDB::get_instance<GeometryInstance3D>(item.id);
-			if (geometry != nullptr && geometry->is_inside_tree()) {
-				RenderingServer::get_singleton()->instance_set_visible(geometry->get_instance(), geometry->is_visible_in_tree());
-			}
-			item.hidden = false;
+void ZoneVisibility3D::_show_from(const LocalVector<int> &p_zones, LocalVector<bool> &r_shown) const {
+	for (int zone : p_zones) {
+		for (int seen : parsed[zone].visible) {
+			r_shown[seen] = true;
 		}
 	}
-	inside.clear();
+}
+
+void ZoneVisibility3D::_hide(Item &r_item, bool p_hide) {
+	if (p_hide == r_item.hidden) {
+		return;
+	}
+	GeometryInstance3D *geometry = ObjectDB::get_instance<GeometryInstance3D>(r_item.id);
+	if (geometry != nullptr && geometry->is_inside_tree()) {
+		RenderingServer::get_singleton()->instance_set_visible(geometry->get_instance(), !p_hide && geometry->is_visible_in_tree());
+	}
+	if (geometry != nullptr && r_item.mirror) {
+		Object::cast_to<Mirror3D>(geometry)->set_out_of_sight(p_hide);
+	}
+	r_item.hidden = p_hide;
+}
+
+void ZoneVisibility3D::_show_all() {
+	for (Item &item : items) {
+		_hide(item, false);
+	}
+	shown.clear();
 }
 
 void ZoneVisibility3D::_update() {
@@ -111,43 +130,48 @@ void ZoneVisibility3D::_update() {
 
 	LocalVector<int> now;
 	_find_zones(get_global_transform().affine_inverse().xform(camera->get_global_position()), now);
-	bool same = now.size() == inside.size();
-	for (uint32_t i = 0; same && i < now.size(); i++) {
-		same = now[i] == inside[i];
+	if (now.is_empty()) {
+		if (!shown.is_empty()) {
+			_show_all();
+		}
+		return;
+	}
+
+	LocalVector<bool> direct;
+	direct.resize(parsed.size());
+	for (bool &value : direct) {
+		value = false;
+	}
+	_show_from(now, direct);
+	LocalVector<bool> all(direct);
+	for (const Item &item : items) {
+		if (!item.mirror) {
+			continue;
+		}
+		bool may_be_seen = false;
+		for (int zone : item.zones) {
+			may_be_seen = may_be_seen || direct[zone];
+		}
+		const Mirror3D *mirror = may_be_seen ? ObjectDB::get_instance<Mirror3D>(item.id) : nullptr;
+		if (mirror != nullptr && mirror->can_be_seen()) {
+			_show_from(item.zones, all);
+		}
+	}
+	bool same = all.size() == shown.size();
+	for (uint32_t i = 0; same && i < all.size(); i++) {
+		same = all[i] == shown[i];
 	}
 	if (same) {
 		return;
 	}
-	if (now.is_empty()) {
-		_show_all();
-		return;
-	}
-
-	LocalVector<bool> shown;
-	shown.resize(parsed.size());
-	for (bool &value : shown) {
-		value = false;
-	}
-	for (int zone : now) {
-		for (int seen : parsed[zone].visible) {
-			shown[seen] = true;
-		}
-	}
+	shown = all;
 	for (Item &item : items) {
 		bool hide = !item.zones.is_empty();
 		for (int zone : item.zones) {
 			hide = hide && !shown[zone];
 		}
-		if (hide == item.hidden) {
-			continue;
-		}
-		GeometryInstance3D *geometry = ObjectDB::get_instance<GeometryInstance3D>(item.id);
-		if (geometry != nullptr && geometry->is_inside_tree()) {
-			RenderingServer::get_singleton()->instance_set_visible(geometry->get_instance(), !hide && geometry->is_visible_in_tree());
-		}
-		item.hidden = hide;
+		_hide(item, hide);
 	}
-	inside = now;
 }
 
 void ZoneVisibility3D::_notification(int p_what) {
@@ -194,15 +218,15 @@ bool ZoneVisibility3D::is_enabled() const {
 PackedStringArray ZoneVisibility3D::get_visible_zones(const Vector3 &p_position) const {
 	LocalVector<int> found;
 	_find_zones(p_position, found);
-	HashSet<int> shown;
+	HashSet<int> visible;
 	for (int zone : found) {
 		for (int seen : parsed[zone].visible) {
-			shown.insert(seen);
+			visible.insert(seen);
 		}
 	}
 	PackedStringArray names;
 	for (uint32_t i = 0; i < parsed.size(); i++) {
-		if (shown.has(i)) {
+		if (visible.has(i)) {
 			names.push_back(parsed[i].name);
 		}
 	}

@@ -312,6 +312,9 @@ public:
 		// Main/center projection
 		Transform3D main_transform;
 		Projection main_projection;
+		// The same, unless its near plane is oblique (Mirror3D). Then an ordinary lens that sees at least as much, for
+		// code that asks for near, far or field of view.
+		Projection straight_projection;
 
 		Transform3D view_offset[RendererSceneRender::MAX_RENDER_VIEWS];
 		Projection view_projection[RendererSceneRender::MAX_RENDER_VIEWS];

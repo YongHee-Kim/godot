@@ -31,6 +31,9 @@
 #pragma once
 
 #include "core/math/vector2i.h"
+#include "graphics_options.h"
+
+#include "core/io/image.h"
 #include "core/string/ustring.h"
 #include "core/templates/local_vector.h"
 #include "core/templates/vector.h"
@@ -38,6 +41,7 @@
 #include "scene/main/node.h"
 
 class Camera3D;
+class Mirror3D;
 class ReviewCamera3D;
 class SubViewport;
 class Viewport;
@@ -57,6 +61,8 @@ class Viewport;
 //   --sanchaek-allow-static=1            perf: allow a scene with no ReviewCamera3D (static view)
 //   --sanchaek-window=WxH                capture/movie/perf: the size the root window must have (see
 //                                        ReviewHarness::check_window); omit when only SubViewport stills matter
+//   --sanchaek-graphics=<path>           capture/movie/perf: a graphics options file (default: the default options,
+//                                        never the player's own file)
 struct ReviewHarnessOptions {
 	enum Mode {
 		MODE_NONE,
@@ -83,6 +89,7 @@ struct ReviewHarnessOptions {
 	String root_check_shot;
 	bool allow_static = false;
 	Size2i window_size; // (0, 0): the root window's size is not guarded.
+	String graphics_path;
 
 	static bool has_harness_args(const Vector<String> &p_args);
 	// Returns OK and fills `r_options`, or an error code with a one-line reason in `r_error`.
@@ -116,11 +123,14 @@ public:
 	static constexpr const char *LOG_PREFIX = "SANCHAEK_HARNESS";
 	static constexpr int MAX_SCENE_WAIT_FRAMES = 10;
 	static constexpr int MAX_WINDOW_CORRECTIONS = 3;
+	static constexpr int MIRROR_SETTLE_FRAMES = 3; // Drawn after the mirrors turned to another shot.
 
 	struct CaptureTarget {
 		Camera3D *shot = nullptr;
 		Size2i size;
 		SubViewport *viewport = nullptr;
+		Ref<Image> image;
+		int64_t frame = 0;
 	};
 
 private:
@@ -144,6 +154,10 @@ private:
 	// Capture.
 	LocalVector<CaptureTarget> capture_targets;
 	Camera3D *root_check_camera = nullptr;
+	uint32_t target_index = 0; // The shot the mirrors reflect for; past the last one: the root check.
+	uint64_t target_start_frame = 0;
+
+	LocalVector<Mirror3D *> mirrors;
 
 	// Movie and perf.
 	ReviewCamera3D *review_camera = nullptr;
@@ -165,6 +179,7 @@ private:
 	LocalVector<int64_t> sample_buffer_mem;
 	LocalVector<double> sample_cpu_render_ms;
 	LocalVector<double> sample_gpu_render_ms;
+	LocalVector<int64_t> sample_mirrors; // How many reflected.
 
 	void _fail(ExitCode p_code, const String &p_message);
 	void _finish_ok(const String &p_message);
@@ -177,6 +192,8 @@ private:
 	bool _setup();
 	bool _setup_capture(Node *p_scene);
 	bool _setup_review_camera(Node *p_scene);
+	void _turn_mirrors();
+	void _step_capture();
 	void _record_capture();
 	void _record_movie_frame();
 	void _record_perf_frame();

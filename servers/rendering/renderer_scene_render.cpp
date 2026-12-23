@@ -35,6 +35,33 @@
 /////////////////////////////////////////////////////////////////////////////
 // CameraData
 
+// An oblique near plane, such as Mirror3D's, tilts the far plane too, and the usual questions about near, far and field
+// of view get nonsense for an answer. This gives the smallest ordinary, centred lens that sees everything the given one does.
+static Projection _straighten(const Projection &p_projection, bool p_is_orthogonal) {
+	const Projection &p = p_projection;
+	if (p_is_orthogonal || (p.columns[0][2] == 0 && p.columns[1][2] == 0)) {
+		return p;
+	}
+	Vector2 reach; // At a depth of 1.
+	real_t z_near = Math::INF;
+	real_t z_far = Math::INF;
+	for (int i = 0; i < 4; i++) { // Along the corners of the view.
+		const Vector2 corner((((i & 1) ? 1 : -1) + p.columns[2][0]) / p.columns[0][0], (((i & 2) ? 1 : -1) + p.columns[2][1]) / p.columns[1][1]);
+		const real_t slope = p.columns[0][2] * corner.x + p.columns[1][2] * corner.y - p.columns[2][2];
+		const real_t depth_near = -p.columns[3][2] / (slope + 1);
+		const real_t depth_far = p.columns[3][2] / (1 - slope);
+		reach = reach.max(corner.abs());
+		z_near = depth_near > 0 ? MIN(z_near, depth_near) : z_near;
+		z_far = depth_far > 0 ? MIN(z_far, depth_far) : z_far;
+	}
+	if (!Math::is_finite(z_near) || !Math::is_finite(z_far) || z_near >= z_far) {
+		return p;
+	}
+	Projection straight;
+	straight.set_frustum(-reach.x * z_near, reach.x * z_near, -reach.y * z_near, reach.y * z_near, z_near, z_far);
+	return straight;
+}
+
 void RendererSceneRender::CameraData::set_camera(const Transform3D p_transform, const Projection p_projection, bool p_is_orthogonal, bool p_vaspect, const Vector2 &p_taa_jitter, float p_taa_frame_count, uint32_t p_visible_layers) {
 	view_count = 1;
 	is_orthogonal = p_is_orthogonal;
@@ -42,6 +69,7 @@ void RendererSceneRender::CameraData::set_camera(const Transform3D p_transform, 
 
 	main_transform = p_transform;
 	main_projection = p_projection;
+	straight_projection = _straighten(p_projection, p_is_orthogonal);
 
 	visible_layers = p_visible_layers;
 	view_offset[0] = Transform3D();
@@ -61,6 +89,7 @@ void RendererSceneRender::CameraData::set_multiview_camera(const Transform3D &p_
 
 	main_transform = p_transform;
 	main_projection = Projection::create_combined_projection(p_transform, p_projections[0], p_offsets[0], p_projections[1], p_offsets[1]);
+	straight_projection = main_projection;
 
 	for (uint32_t v = 0; v < view_count; v++) {
 		view_offset[v] = p_offsets[v];

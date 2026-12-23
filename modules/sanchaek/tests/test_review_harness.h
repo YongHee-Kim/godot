@@ -103,6 +103,12 @@ TEST_CASE("[sanchaek] ReviewHarnessOptions parses capture, movie and perf argume
 	CHECK(options.shots[1] == "shot_close");
 	CHECK(options.root_check_shot == "shot_front");
 
+	// The options file applies to every mode; without one the defaults are used.
+	CHECK(options.graphics_path.is_empty());
+	REQUIRE(parses({ "--sanchaek-mode=capture", "--sanchaek-out=/tmp/x", "--sanchaek-graphics=C:/some folder/off.cfg" }, options));
+	CHECK(options.graphics_path == "C:/some folder/off.cfg");
+	CHECK(rejects({ "--sanchaek-mode=perf", "--sanchaek-out=/tmp/x", "--sanchaek-graphics=" }));
+
 	// Movie: seconds default to one lap (0 here), 30 fps by default.
 	REQUIRE(parses({ "--sanchaek-mode=movie", "--sanchaek-out=/tmp/m", "--sanchaek-camera=ReviewCamera", "--sanchaek-path=ReviewPath" }, options));
 	CHECK(options.mode == ReviewHarnessOptions::MODE_MOVIE);

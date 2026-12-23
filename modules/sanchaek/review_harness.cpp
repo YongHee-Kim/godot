@@ -31,8 +31,9 @@
 #include "review_harness.h"
 
 #include "review_camera_3d.h"
-#include "zone_visibility_3d.h"
+#include "mirror_3d.h"
 #include "sanchaek_config.h"
+#include "zone_visibility_3d.h"
 
 #include "core/config/engine.h"
 #include "core/io/dir_access.h"
@@ -55,9 +56,9 @@
 
 namespace {
 
-const char *const KEYS_CAPTURE[] = { "mode", "out", "sizes", "warmup", "shots", "root-check", "window" };
-const char *const KEYS_MOVIE[] = { "mode", "out", "seconds", "fps", "camera", "path", "window" };
-const char *const KEYS_PERF[] = { "mode", "out", "seconds", "warmup", "camera", "path", "allow-static", "window" };
+const char *const KEYS_CAPTURE[] = { "mode", "out", "sizes", "warmup", "shots", "root-check", "window", "graphics" };
+const char *const KEYS_MOVIE[] = { "mode", "out", "seconds", "fps", "camera", "path", "window", "graphics" };
+const char *const KEYS_PERF[] = { "mode", "out", "seconds", "warmup", "camera", "path", "allow-static", "window", "graphics" };
 
 template <size_t N>
 bool _key_allowed(const char *const (&p_keys)[N], const String &p_key) {
@@ -290,15 +291,17 @@ Error ReviewHarnessOptions::parse(const Vector<String> &p_args, ReviewHarnessOpt
 				}
 				options.shots.push_back(shot);
 			}
-		} else if (key == "camera" || key == "path" || key == "root-check") {
+		} else if (key == "camera" || key == "path" || key == "root-check" || key == "graphics") {
 			if (value.is_empty()) {
-				r_error = vformat("%s%s needs a node name.", prefix, key);
+				r_error = vformat("%s%s needs a %s.", prefix, key, key == "graphics" ? "path" : "node name");
 				return ERR_INVALID_PARAMETER;
 			}
 			if (key == "camera") {
 				options.camera_name = value;
 			} else if (key == "path") {
 				options.path_name = value;
+			} else if (key == "graphics") {
+				options.graphics_path = value;
 			} else {
 				options.root_check_shot = value;
 			}
@@ -546,6 +549,11 @@ Dictionary ReviewHarness::_base_meta() const {
 		// canvas_items stretch base size instead.
 		meta["window_size"] = _size_to_array(get_tree()->get_root()->get_size());
 	}
+	Dictionary graphics;
+	graphics["file"] = options.graphics_path;
+	graphics["mirror_reflections"] = GraphicsOptions::current.mirror_reflections;
+	graphics["mirror_resolution"] = double(GraphicsOptions::current.mirror_resolution);
+	meta["graphics"] = graphics;
 	// The size --sanchaek-window asked for (null when unguarded), and every time the guard acted.
 	meta["window_expected"] = options.window_size == Size2i() ? Variant() : Variant(_size_to_array(options.window_size));
 	meta["window_corrections"] = window_corrections;
@@ -668,6 +676,17 @@ bool ReviewHarness::_setup() {
 		return false;
 	}
 
+	if (!options.graphics_path.is_empty()) {
+		Vector<String> problems;
+		GraphicsOptions::load(options.graphics_path, GraphicsOptions::current, problems);
+		if (!problems.is_empty()) {
+			_fail(EXIT_CODE_USAGE, vformat("%s: %s.", options.graphics_path, String("; ").join(problems)));
+			return false;
+		}
+	}
+	mirrors.clear();
+	Mirror3D::collect(scene, mirrors);
+
 	switch (options.mode) {
 		case ReviewHarnessOptions::MODE_CAPTURE: {
 			if (!_setup_capture(scene)) {
@@ -712,6 +731,9 @@ bool ReviewHarness::_setup() {
 			DisplayServer::get_singleton()->window_set_vsync_mode(DisplayServerEnums::VSYNC_DISABLED);
 			Engine::get_singleton()->set_max_fps(0);
 			RenderingServer::get_singleton()->viewport_set_measure_render_time(get_tree()->get_root()->get_viewport_rid(), true);
+			for (Mirror3D *mirror : mirrors) {
+				mirror->set_measure_render_time(true);
+			}
 		} break;
 		case ReviewHarnessOptions::MODE_NONE: {
 			_fail(EXIT_CODE_USAGE, "No harness mode.");
@@ -837,7 +859,9 @@ void ReviewHarness::_process_frame() {
 			if (options.mode == ReviewHarnessOptions::MODE_CAPTURE) {
 				const uint64_t drawn = Engine::get_singleton()->get_frames_drawn() - warmup_start_frame;
 				if (drawn >= uint64_t(options.warmup_frames)) {
-					_record_capture();
+					state = STATE_RECORD;
+					_turn_mirrors();
+					_step_capture();
 				} else if (warmup_frames_done > options.warmup_frames + 600) {
 					_fail(EXIT_CODE_RENDERER, "The window is not drawing (is it minimized?); no frames were rendered for the capture.");
 				}
@@ -851,7 +875,9 @@ void ReviewHarness::_process_frame() {
 			}
 		} break;
 		case STATE_RECORD: {
-			if (options.mode == ReviewHarnessOptions::MODE_MOVIE) {
+			if (options.mode == ReviewHarnessOptions::MODE_CAPTURE) {
+				_step_capture();
+			} else if (options.mode == ReviewHarnessOptions::MODE_MOVIE) {
 				_record_movie_frame();
 			} else if (options.mode == ReviewHarnessOptions::MODE_PERF) {
 				_record_perf_frame();
@@ -859,6 +885,34 @@ void ReviewHarness::_process_frame() {
 		} break;
 		case STATE_DONE: {
 		} break;
+	}
+}
+
+void ReviewHarness::_turn_mirrors() {
+	Viewport *viewer = target_index < capture_targets.size() ? static_cast<Viewport *>(capture_targets[target_index].viewport) : get_tree()->get_root();
+	for (Mirror3D *mirror : mirrors) {
+		mirror->set_viewer(viewer);
+	}
+	target_start_frame = Engine::get_singleton()->get_frames_drawn();
+}
+
+// Reads the shots back. All of them are drawn in every frame, but a mirror reflects for one camera at a time. So in a
+// scene with mirrors each shot, and then the root check, waits for the mirrors to turn to it.
+void ReviewHarness::_step_capture() {
+	while (true) {
+		const uint64_t frame = Engine::get_singleton()->get_frames_drawn();
+		if (!mirrors.is_empty() && frame - target_start_frame < uint64_t(MIRROR_SETTLE_FRAMES)) {
+			return;
+		}
+		if (target_index >= capture_targets.size()) {
+			_record_capture();
+			return;
+		}
+		CaptureTarget &target = capture_targets[target_index];
+		target.image = target.viewport->get_texture()->get_image();
+		target.frame = int64_t(frame);
+		target_index++;
+		_turn_mirrors();
 	}
 }
 
@@ -880,7 +934,7 @@ void ReviewHarness::_record_capture() {
 		}
 	}
 	for (const CaptureTarget &target : capture_targets) {
-		Ref<Image> image = target.viewport->get_texture()->get_image();
+		Ref<Image> image = target.image;
 		if (image.is_null() || image->is_empty()) {
 			_fail(EXIT_CODE_RENDERER, vformat("Viewport for %s at %dx%d returned no image.", target.shot->get_name(), target.size.width, target.size.height));
 			return;
@@ -901,7 +955,7 @@ void ReviewHarness::_record_capture() {
 		entry["shot"] = String(target.shot->get_name());
 		entry["width"] = target.size.width;
 		entry["height"] = target.size.height;
-		entry["frame"] = frame;
+		entry["frame"] = target.frame;
 		entry["camera"] = _camera_info(target.shot);
 		images.push_back(entry);
 	}
@@ -988,8 +1042,17 @@ void ReviewHarness::_record_perf_frame() {
 	sample_video_mem.push_back(int64_t(performance->get_monitor(Performance::RENDER_VIDEO_MEM_USED)));
 	sample_texture_mem.push_back(int64_t(performance->get_monitor(Performance::RENDER_TEXTURE_MEM_USED)));
 	sample_buffer_mem.push_back(int64_t(performance->get_monitor(Performance::RENDER_BUFFER_MEM_USED)));
-	sample_cpu_render_ms.push_back(rs->viewport_get_measured_render_time_cpu(root_rid) + rs->get_frame_setup_time_cpu());
-	sample_gpu_render_ms.push_back(rs->viewport_get_measured_render_time_gpu(root_rid));
+	double cpu_ms = rs->viewport_get_measured_render_time_cpu(root_rid) + rs->get_frame_setup_time_cpu();
+	double gpu_ms = rs->viewport_get_measured_render_time_gpu(root_rid);
+	int64_t reflecting = 0;
+	for (const Mirror3D *mirror : mirrors) {
+		cpu_ms += mirror->get_render_time_cpu();
+		gpu_ms += mirror->get_render_time_gpu();
+		reflecting += mirror->is_reflecting();
+	}
+	sample_cpu_render_ms.push_back(cpu_ms);
+	sample_gpu_render_ms.push_back(gpu_ms);
+	sample_mirrors.push_back(reflecting);
 
 	if (double(now - record_start_usec) / 1000000.0 >= options.seconds) {
 		if (_write_perf_samples()) {
@@ -1024,6 +1087,7 @@ bool ReviewHarness::_write_perf_samples() {
 	samples["buffer_mem_bytes"] = _to_array(sample_buffer_mem);
 	samples["cpu_render_ms"] = _to_array(sample_cpu_render_ms);
 	samples["gpu_render_ms"] = _to_array(sample_gpu_render_ms);
+	samples["mirrors"] = _to_array(sample_mirrors);
 
 	Dictionary document;
 	document["meta"] = meta;

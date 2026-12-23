@@ -41,6 +41,7 @@ class GeometryInstance3D;
 // node's space. The lists come from the generator's plans, so nothing is worked out while running: when the
 // camera enters another zone, geometry is shown if it touches a zone on that zone's list, and hidden if not.
 // In a doorway the lists of both zones count. Outside every zone, and in the editor, everything is shown.
+// While the viewer can see a Mirror3D, the list of the mirror's own zone counts too, for what it reflects.
 //
 // Only drawing is switched. Lights stay on, because light from a hidden room may still reach a visible one,
 // and `Node3D.visible` is not touched. Call `refresh()` after adding or moving geometry.
@@ -60,6 +61,7 @@ private:
 	struct Item {
 		ObjectID id;
 		LocalVector<int> zones; // Empty: always shown.
+		bool mirror = false;
 		bool hidden = false;
 	};
 
@@ -67,12 +69,14 @@ private:
 	bool enabled = true;
 	LocalVector<Zone> parsed;
 	LocalVector<Item> items;
-	LocalVector<int> inside; // The zones the camera was in when the geometry was last switched.
+	LocalVector<bool> shown; // By zone, when the geometry was last switched. Empty: everything.
 	bool collected = false;
 
 	void _parse_zones();
 	void _collect(Node *p_node, const Transform3D &p_to_local);
 	void _find_zones(const Vector3 &p_position, LocalVector<int> &r_zones) const;
+	void _show_from(const LocalVector<int> &p_zones, LocalVector<bool> &r_shown) const;
+	void _hide(Item &r_item, bool p_hide);
 	void _update();
 	void _show_all();
 

@@ -63,6 +63,7 @@ public:
 		Projection projection;
 		Rect2 window; // The part of the viewer's picture that the reflection covers, in pixels from the top left.
 		Size2i size; // Of the reflection's texture.
+		float share = 1; // See _get_share().
 	};
 
 	// The camera that draws the reflection, or false if the viewer can't see the glass.
@@ -73,7 +74,6 @@ private:
 	RID viewport;
 	RID camera;
 	Ref<Environment> environment;
-	Ref<ShaderMaterial> glass;
 	Size2i size;
 	ObjectID viewer; // Set by set_viewer(); otherwise the viewport the mirror is in.
 	ObjectID drawn_for; // The viewport whose settings the reflection has.
@@ -83,7 +83,6 @@ private:
 
 	Viewport *_get_viewer() const;
 	bool _find_view(View &r_view) const;
-	void _update();
 	void _draw(const View &p_view);
 	void _stop();
 	void _free();
@@ -91,6 +90,15 @@ private:
 	void _copy_environment(const Ref<Environment> &p_from);
 
 protected:
+	Ref<ShaderMaterial> glass; // This node's own copy of its material.
+
+	bool _own_glass();
+	virtual void _update();
+	// What WindowGlass3D does differently: which option rules, and how much of the reflection a viewer at this distance
+	// from the glass gets to see. Without a share nothing is drawn. The material gets it as `reflection_share`.
+	virtual bool _is_wanted() const;
+	virtual float _get_share(real_t p_distance) const;
+
 	void _notification(int p_what);
 	static void _bind_methods();
 

@@ -157,7 +157,7 @@ Viewport *Mirror3D::_get_viewer() const {
 }
 
 bool Mirror3D::_find_view(View &r_view) const {
-	if (!GraphicsOptions::current.mirror_reflections || Engine::get_singleton()->is_editor_hint() || !is_visible_in_tree() || get_mesh().is_null()) {
+	if (!_is_wanted() || Engine::get_singleton()->is_editor_hint() || !is_visible_in_tree() || get_mesh().is_null()) {
 		return false;
 	}
 	Viewport *viewport_seen = _get_viewer();
@@ -187,14 +187,40 @@ bool Mirror3D::_find_view(View &r_view) const {
 	plane.basis = Basis(x, y, x.cross(y)).orthonormalized();
 	plane.origin = global.xform(Vector3(0, 0, box.get_end().z));
 	const Rect2 rect(Vector2(box.position.x, box.position.y) * metres, Vector2(box.size.x, box.size.y) * metres);
+	const Vector3 local = plane.xform_inv(eye->get_camera_transform().origin);
+	const Vector2 nearest = Vector2(local.x, local.y).clamp(rect.position, rect.get_end());
+	r_view.share = _get_share(local.distance_to(Vector3(nearest.x, nearest.y, 0)));
+	if (r_view.share <= 0) {
+		return false;
+	}
 	return solve(plane, rect, eye->get_camera_transform().orthonormalized(), projection, screen, eye->get_far(), GraphicsOptions::current.mirror_resolution, size, r_view);
+}
+
+bool Mirror3D::_is_wanted() const {
+	return GraphicsOptions::current.mirror_reflections;
+}
+
+float Mirror3D::_get_share(real_t p_distance) const {
+	return 1;
+}
+
+bool Mirror3D::_own_glass() {
+	if (glass.is_null()) {
+		const Ref<ShaderMaterial> material = get_mesh().is_valid() ? get_active_material(0) : Ref<Material>();
+		if (material.is_null()) {
+			return false; // See get_configuration_warnings().
+		}
+		glass = material->duplicate(); // Each mirror has its own picture.
+		RenderingServer::get_singleton()->instance_set_surface_override_material(get_instance(), 0, glass->get_rid());
+	}
+	return true;
 }
 
 void Mirror3D::_update() {
 	View view;
 	if (!out_of_sight && _find_view(view)) {
 		_draw(view);
-	} else if (!GraphicsOptions::current.mirror_reflections) {
+	} else if (!_is_wanted()) {
 		_free();
 	} else {
 		_stop();
@@ -203,13 +229,8 @@ void Mirror3D::_update() {
 
 void Mirror3D::_draw(const View &p_view) {
 	RenderingServer *rs = RenderingServer::get_singleton();
-	if (glass.is_null()) {
-		const Ref<ShaderMaterial> material = get_active_material(0);
-		if (material.is_null()) {
-			return; // See get_configuration_warnings().
-		}
-		glass = material->duplicate(); // Each mirror has its own picture.
-		rs->instance_set_surface_override_material(get_instance(), 0, glass->get_rid());
+	if (!_own_glass()) {
+		return;
 	}
 	if (viewport.is_null()) {
 		viewport = rs->viewport_create();
@@ -249,6 +270,7 @@ void Mirror3D::_draw(const View &p_view) {
 	const RID material = glass->get_rid();
 	rs->material_set_param(material, "reflection_window", Vector4(-scale.x, scale.y, 1 + offset.x, -offset.y));
 	rs->material_set_param(material, "viewer_position", eye->get_camera_transform().origin);
+	rs->material_set_param(material, "reflection_share", p_view.share);
 	if (!reflecting) {
 		rs->material_set_param(material, "reflection", rs->viewport_get_texture(viewport));
 		rs->material_set_param(material, "reflecting", true);

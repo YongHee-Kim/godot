@@ -60,6 +60,31 @@ TEST_CASE("[sanchaek] GraphicsOptions reads the file it writes") {
 	CHECK(problems.is_empty());
 	CHECK_FALSE(options.mirror_reflections);
 	CHECK(options.mirror_resolution == doctest::Approx(0.5));
+	CHECK(options.window_reflections);
+	CHECK(options.window_strength == doctest::Approx(1.0));
+
+	CHECK(read("[windows]\nreflections=false\nstrength=0.5\nexact_distance=0\n", options, problems) == OK);
+	CHECK(problems.is_empty());
+	CHECK_FALSE(options.window_reflections);
+	CHECK(options.window_strength == doctest::Approx(0.5));
+	CHECK(options.window_exact_distance == 0);
+	CHECK(options.mirror_reflections);
+}
+
+TEST_CASE("[sanchaek] GraphicsOptions adds only the sections that an older file lacks") {
+	CHECK(GraphicsOptions::missing_sections(GraphicsOptions::default_file()).is_empty());
+	const String older = "; Mine.\n[mirrors]\r\nresolution=0.5\r\n";
+	const String missing = GraphicsOptions::missing_sections(older);
+	CHECK_FALSE(missing.contains("[mirrors]"));
+	CHECK(missing.contains("[windows]"));
+
+	GraphicsOptions options;
+	Vector<String> problems;
+	CHECK(read(older + missing, options, problems) == OK);
+	CHECK(problems.is_empty());
+	CHECK(options.mirror_resolution == doctest::Approx(0.5));
+	CHECK(options.window_exact_distance == doctest::Approx(2.5));
+	CHECK(GraphicsOptions::missing_sections(older + missing).is_empty());
 }
 
 TEST_CASE("[sanchaek] GraphicsOptions keeps the default where the file has a mistake, and names it") {
@@ -72,6 +97,9 @@ TEST_CASE("[sanchaek] GraphicsOptions keeps the default where the file has a mis
 	CHECK(problems[0].contains("mirrors/reflections"));
 	CHECK(problems[1].contains("mirrors/resolution"));
 	CHECK(problems[2].contains("mirrors/blur"));
+	CHECK(read("[windows]\nstrength=9\nexact_distance=\"near\"\n", options, problems) == OK);
+	CHECK(problems.size() == 2);
+	CHECK(options.window_strength == doctest::Approx(1.0));
 
 	ERR_PRINT_OFF;
 	CHECK(read("[mirrors]\nreflections=maybe\n", options, problems) != OK);

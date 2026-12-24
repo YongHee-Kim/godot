@@ -35,6 +35,8 @@
 #include "review_harness.h"
 #include "sanchaek_config.h"
 #include "sanchaek_scene_tree.h"
+#include "window_glass_3d.h"
+#include "window_probe_3d.h"
 #include "zone_visibility_3d.h"
 
 #include "core/object/class_db.h"
@@ -58,6 +60,8 @@ void initialize_sanchaek_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(SanChaekSceneTree);
 	GDREGISTER_CLASS(ZoneVisibility3D);
 	GDREGISTER_CLASS(Mirror3D);
+	GDREGISTER_CLASS(WindowGlass3D);
+	GDREGISTER_CLASS(WindowProbe3D);
 	GDREGISTER_INTERNAL_CLASS(ReviewHarness);
 }
 

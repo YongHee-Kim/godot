@@ -32,17 +32,23 @@
 
 #include "core/string/ustring.h"
 
-// The player's graphics options, kept in a text file until there is an options screen (G01-F14-T01).
+// The player's graphics options, kept in a text file until there is an options screen (G01-F14).
 //
 // A normal run reads `user://graphics.cfg` when it starts and again when its window gets the focus after the file
-// was changed; the file is created with its explanations if it doesn't exist. Captures, movies and performance
+// was changed; the file is created with its explanations if it doesn't exist, and a section it lacks is added. Captures, movies and performance
 // runs never read it: they use the defaults, or the file given with `--sanchaek-graphics=<path>`.
 struct GraphicsOptions {
 	static constexpr const char *USER_PATH = "user://graphics.cfg";
 	static constexpr float MIN_MIRROR_RESOLUTION = 0.25;
+	static constexpr float MAX_WINDOW_STRENGTH = 4.0;
+	static constexpr float MAX_WINDOW_EXACT_DISTANCE = 20.0;
 
 	bool mirror_reflections = true;
 	float mirror_resolution = 1.0; // Pixels of a reflection per pixel of the screen, along each side.
+
+	bool window_reflections = true;
+	float window_strength = 1.0; // 1 is real double glazing, about 14 % seen straight on.
+	float window_exact_distance = 2.5; // Metres within which a window reflects exactly, as a mirror does. 0: never.
 
 	// The options in use.
 	static GraphicsOptions current;
@@ -51,6 +57,8 @@ struct GraphicsOptions {
 	static Error load(const String &p_path, GraphicsOptions &r_options, Vector<String> &r_problems);
 	// The file with the defaults and a line of explanation for each option.
 	static String default_file();
+	// The sections of the default file that `p_text`, an older file, doesn't have yet.
+	static String missing_sections(const String &p_text);
 
 	// Makes the user's file the options in use, and creates it if there is none.
 	static void use_user_file();

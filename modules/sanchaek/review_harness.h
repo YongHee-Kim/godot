@@ -32,6 +32,7 @@
 
 #include "core/math/vector2i.h"
 #include "graphics_options.h"
+#include "play_steps.h"
 
 #include "core/io/image.h"
 #include "core/string/ustring.h"
@@ -48,10 +49,10 @@ class Viewport;
 
 // Parsed `--sanchaek-*` user arguments (the ones after `--` on the Godot command line).
 //
-//   --sanchaek-mode=capture|movie|perf   required when any other --sanchaek-* argument is given
-//   --sanchaek-out=<path>                capture/movie: output folder; perf: samples JSON file
+//   --sanchaek-mode=capture|movie|perf|play   required when any other --sanchaek-* argument is given
+//   --sanchaek-out=<path>                capture/movie/play: output folder; perf: samples JSON file
 //   --sanchaek-sizes=1920x1080,960x540   capture: still sizes (default 1920x1080,960x540)
-//   --sanchaek-warmup=<frames>           capture/perf: warm-up frames, >= 30 (default 30)
+//   --sanchaek-warmup=<frames>           capture/perf/play: warm-up frames, >= 30 (default 30)
 //   --sanchaek-seconds=<s>               movie: length (default one lap); perf: length (default 60)
 //   --sanchaek-fps=<n>                   movie: must match --fixed-fps (default 30)
 //   --sanchaek-shots=shot_a,shot_b       capture: only these shot cameras (default all shot_*)
@@ -59,9 +60,10 @@ class Viewport;
 //   --sanchaek-path=<name>               movie/perf: Path3D node name to use as the review path
 //   --sanchaek-root-check=<shot>         capture: also save the root window's render of <shot>
 //   --sanchaek-allow-static=1            perf: allow a scene with no ReviewCamera3D (static view)
-//   --sanchaek-window=WxH                capture/movie/perf: the size the root window must have (see
+//   --sanchaek-idle=<s>                  play: end after this long without a command (default 600)
+//   --sanchaek-window=WxH                all modes: the size the root window must have (see
 //                                        ReviewHarness::check_window); omit when only SubViewport stills matter
-//   --sanchaek-graphics=<path>           capture/movie/perf: a graphics options file (default: the default options,
+//   --sanchaek-graphics=<path>           all modes: a graphics options file (default: the default options,
 //                                        never the player's own file)
 struct ReviewHarnessOptions {
 	enum Mode {
@@ -69,6 +71,7 @@ struct ReviewHarnessOptions {
 		MODE_CAPTURE,
 		MODE_MOVIE,
 		MODE_PERF,
+		MODE_PLAY,
 	};
 
 	static constexpr const char *ARG_PREFIX = "--sanchaek-";
@@ -76,6 +79,7 @@ struct ReviewHarnessOptions {
 	static constexpr int MAX_SIZE = 8192;
 	static constexpr double DEFAULT_PERF_SECONDS = 60.0;
 	static constexpr int DEFAULT_FPS = 30;
+	static constexpr double DEFAULT_IDLE_SECONDS = 600.0;
 
 	Mode mode = MODE_NONE;
 	String out_path;
@@ -90,6 +94,7 @@ struct ReviewHarnessOptions {
 	bool allow_static = false;
 	Size2i window_size; // (0, 0): the root window's size is not guarded.
 	String graphics_path;
+	double idle_seconds = DEFAULT_IDLE_SECONDS;
 
 	static bool has_harness_args(const Vector<String> &p_args);
 	// Returns OK and fills `r_options`, or an error code with a one-line reason in `r_error`.
@@ -98,8 +103,13 @@ struct ReviewHarnessOptions {
 	static String mode_to_string(Mode p_mode);
 };
 
-// Drives one automated run (capture / movie / perf) and quits the SceneTree with an exit code.
+// Drives one automated run (capture / movie / perf / play) and quits the SceneTree with an exit code.
 // Added by SanChaekSceneTree as an internal child of the root window; never placed in scenes.
+//
+// Play mode lets another program use the game with simulated input (tools/play.py). In the output folder it reads
+// `in/000001.json`, `in/000002.json` and so on, each `{"steps": [...]}` (see PlayStep) or `{"quit": true}`, and answers
+// in `out/` under the same name. `ready.json` says that it takes commands, `closed.json` that it has ended. The game
+// stands still while it waits. Run it with `--fixed-fps`, or the wait counts as one very long frame.
 class ReviewHarness : public Node {
 	GDCLASS(ReviewHarness, Node);
 
@@ -181,6 +191,13 @@ private:
 	LocalVector<double> sample_gpu_render_ms;
 	LocalVector<int64_t> sample_mirrors; // How many reflected.
 
+	// Play.
+	PlayRunner play_runner;
+	bool play_running = false;
+	int play_command = 0; // The last one read.
+	double play_seconds = 0.0; // Game time spent on commands.
+	Array play_images; // Saved for the current command.
+
 	void _fail(ExitCode p_code, const String &p_message);
 	void _finish_ok(const String &p_message);
 
@@ -198,6 +215,11 @@ private:
 	void _record_movie_frame();
 	void _record_perf_frame();
 	bool _write_perf_samples();
+	void _play_frame();
+	void _wait_for_play_command();
+	bool _save_play_shot(const String &p_name);
+	bool _answer_play_command(const String &p_error);
+	void _write_play_closed(int p_exit_code, const String &p_message);
 
 	Dictionary _base_meta() const;
 	bool _write_json(const String &p_path, const Variant &p_data, const String &p_indent);

@@ -36,6 +36,7 @@
 #include "zone_visibility_3d.h"
 
 #include "core/config/engine.h"
+#include "core/input/input.h"
 #include "core/io/dir_access.h"
 #include "core/io/file_access.h"
 #include "core/io/image.h"
@@ -51,6 +52,7 @@
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
 #include "scene/main/window.h"
+#include "servers/audio/audio_driver.h"
 #include "servers/display/display_server.h"
 #include "servers/rendering/rendering_server.h"
 
@@ -59,6 +61,7 @@ namespace {
 const char *const KEYS_CAPTURE[] = { "mode", "out", "sizes", "warmup", "shots", "root-check", "window", "graphics" };
 const char *const KEYS_MOVIE[] = { "mode", "out", "seconds", "fps", "camera", "path", "window", "graphics" };
 const char *const KEYS_PERF[] = { "mode", "out", "seconds", "warmup", "camera", "path", "allow-static", "window", "graphics" };
+const char *const KEYS_PLAY[] = { "mode", "out", "warmup", "idle", "window", "graphics" };
 
 template <size_t N>
 bool _key_allowed(const char *const (&p_keys)[N], const String &p_key) {
@@ -136,6 +139,20 @@ Path3D *_find_path_recursive(Node *p_node, const String &p_name) {
 	return nullptr;
 }
 
+// The file gets its name when it is complete, so that nobody reads half of it.
+Error _store_json(const String &p_path, const Variant &p_data, const String &p_indent) {
+	const String draft = p_path + ".tmp";
+	Error err = OK;
+	Ref<FileAccess> file = FileAccess::open(draft, FileAccess::WRITE, &err);
+	if (file.is_null() || err != OK) {
+		return err != OK ? err : ERR_FILE_CANT_WRITE;
+	}
+	file->store_string(JSON::stringify(p_data, p_indent, true));
+	file->store_string("\n");
+	file->close();
+	return DirAccess::rename_absolute(draft, p_path);
+}
+
 template <typename T>
 Array _to_array(const LocalVector<T> &p_values) {
 	Array result;
@@ -181,6 +198,8 @@ String ReviewHarnessOptions::mode_to_string(Mode p_mode) {
 			return "movie";
 		case MODE_PERF:
 			return "perf";
+		case MODE_PLAY:
+			return "play";
 		case MODE_NONE:
 			break;
 	}
@@ -219,8 +238,10 @@ Error ReviewHarnessOptions::parse(const Vector<String> &p_args, ReviewHarnessOpt
 				options.mode = MODE_MOVIE;
 			} else if (value == "perf") {
 				options.mode = MODE_PERF;
+			} else if (value == "play") {
+				options.mode = MODE_PLAY;
 			} else {
-				r_error = vformat("Unknown %smode \"%s\" (expected capture, movie or perf).", prefix, value);
+				r_error = vformat("Unknown %smode \"%s\" (expected capture, movie, perf or play).", prefix, value);
 				return ERR_INVALID_PARAMETER;
 			}
 		} else if (key == "out") {
@@ -259,13 +280,17 @@ Error ReviewHarnessOptions::parse(const Vector<String> &p_args, ReviewHarnessOpt
 				return ERR_INVALID_PARAMETER;
 			}
 			options.warmup_frames = int(frames);
-		} else if (key == "seconds") {
+		} else if (key == "seconds" || key == "idle") {
 			if (!value.is_valid_float() || !Math::is_finite(value.to_float()) || value.to_float() <= 0.0 || value.to_float() > 3600.0) {
-				r_error = vformat("%sseconds must be a number > 0 and <= 3600, got \"%s\".", prefix, value);
+				r_error = vformat("%s%s must be a number > 0 and <= 3600, got \"%s\".", prefix, key, value);
 				return ERR_INVALID_PARAMETER;
 			}
-			seconds_given = true;
-			options.seconds = value.to_float();
+			if (key == "idle") {
+				options.idle_seconds = value.to_float();
+			} else {
+				seconds_given = true;
+				options.seconds = value.to_float();
+			}
 		} else if (key == "fps") {
 			if (!value.is_valid_int() || value.to_int() < 1 || value.to_int() > 240) {
 				r_error = vformat("%sfps must be an integer 1-240, got \"%s\".", prefix, value);
@@ -330,7 +355,7 @@ Error ReviewHarnessOptions::parse(const Vector<String> &p_args, ReviewHarnessOpt
 		return OK;
 	}
 	if (options.mode == MODE_NONE) {
-		r_error = vformat("%smode=capture|movie|perf is required when other %s* arguments are given.", prefix, prefix);
+		r_error = vformat("%smode=capture|movie|perf|play is required when other %s* arguments are given.", prefix, prefix);
 		return ERR_INVALID_PARAMETER;
 	}
 	for (const String &key : seen) {
@@ -344,6 +369,9 @@ Error ReviewHarnessOptions::parse(const Vector<String> &p_args, ReviewHarnessOpt
 				break;
 			case MODE_PERF:
 				allowed = _key_allowed(KEYS_PERF, key);
+				break;
+			case MODE_PLAY:
+				allowed = _key_allowed(KEYS_PLAY, key);
 				break;
 			case MODE_NONE:
 				break;
@@ -514,6 +542,7 @@ const ReviewHarnessOptions &ReviewHarness::get_options() const {
 
 void ReviewHarness::_fail(ExitCode p_code, const String &p_message) {
 	print_error(vformat("%s FAIL (exit %d): %s", LOG_PREFIX, int(p_code), p_message));
+	_write_play_closed(int(p_code), p_message);
 	state = STATE_DONE;
 	set_process(false);
 	if (is_inside_tree()) {
@@ -523,6 +552,7 @@ void ReviewHarness::_fail(ExitCode p_code, const String &p_message) {
 
 void ReviewHarness::_finish_ok(const String &p_message) {
 	print_line(vformat("%s PASS: %s", LOG_PREFIX, p_message));
+	_write_play_closed(EXIT_CODE_OK, p_message);
 	state = STATE_DONE;
 	set_process(false);
 	if (is_inside_tree()) {
@@ -543,6 +573,11 @@ Dictionary ReviewHarness::_base_meta() const {
 	godot["version"] = version.get("string", String());
 	godot["hash"] = version.get("hash", String());
 	meta["godot"] = godot;
+
+	Dictionary display;
+	display["offscreen"] = OS::get_singleton()->has_feature("offscreen");
+	display["audio_driver"] = AudioDriver::get_singleton() != nullptr ? AudioDriver::get_singleton()->get_name() : "";
+	meta["display"] = display;
 
 	if (is_inside_tree()) {
 		// The window's real pixel size (3D renders at this size). get_visible_rect() would give the
@@ -580,13 +615,11 @@ bool ReviewHarness::_write_json(const String &p_path, const Variant &p_data, con
 		_fail(EXIT_CODE_IO, vformat("Cannot create folder \"%s\" (error %d).", p_path.get_base_dir(), int(err)));
 		return false;
 	}
-	Ref<FileAccess> file = FileAccess::open(p_path, FileAccess::WRITE, &err);
-	if (file.is_null() || err != OK) {
+	err = _store_json(p_path, p_data, p_indent);
+	if (err != OK) {
 		_fail(EXIT_CODE_IO, vformat("Cannot write \"%s\" (error %d).", p_path, int(err)));
 		return false;
 	}
-	file->store_string(JSON::stringify(p_data, p_indent, true));
-	file->store_string("\n");
 	return true;
 }
 
@@ -740,6 +773,15 @@ bool ReviewHarness::_setup() {
 				mirror->set_measure_render_time(true);
 			}
 		} break;
+		case ReviewHarnessOptions::MODE_PLAY: {
+			for (const char *folder : { "in", "out" }) {
+				const Error err = DirAccess::make_dir_recursive_absolute(options.out_path.path_join(folder));
+				if (err != OK && err != ERR_ALREADY_EXISTS) {
+					_fail(EXIT_CODE_IO, vformat("Cannot create a folder in \"%s\" (error %d).", options.out_path, int(err)));
+					return false;
+				}
+			}
+		} break;
 		case ReviewHarnessOptions::MODE_NONE: {
 			_fail(EXIT_CODE_USAGE, "No harness mode.");
 			return false;
@@ -877,6 +919,11 @@ void ReviewHarness::_process_frame() {
 				record_start_usec = OS::get_singleton()->get_ticks_usec();
 				last_frame_usec = record_start_usec;
 				state = STATE_RECORD;
+			} else if (options.mode == ReviewHarnessOptions::MODE_PLAY && warmup_frames_done >= options.warmup_frames) {
+				state = STATE_RECORD;
+				if (_write_json(options.out_path.path_join("ready.json"), _base_meta(), "  ")) {
+					_wait_for_play_command();
+				}
 			}
 		} break;
 		case STATE_RECORD: {
@@ -886,6 +933,8 @@ void ReviewHarness::_process_frame() {
 				_record_movie_frame();
 			} else if (options.mode == ReviewHarnessOptions::MODE_PERF) {
 				_record_perf_frame();
+			} else if (options.mode == ReviewHarnessOptions::MODE_PLAY) {
+				_play_frame();
 			}
 		} break;
 		case STATE_DONE: {
@@ -1098,6 +1147,117 @@ bool ReviewHarness::_write_perf_samples() {
 	document["meta"] = meta;
 	document["samples"] = samples;
 	return _write_json(options.out_path, document, "");
+}
+
+// --- ReviewHarness: play ---------------------------------------------------------------------
+
+void ReviewHarness::_play_frame() {
+	if (play_running) {
+		const double delta = get_process_delta_time();
+		play_seconds += delta;
+		Input *input = Input::get_singleton();
+		Vector<Ref<InputEvent>> events;
+		String shot;
+		play_runner.advance(delta, input->get_mouse_mode() == Input::MouseMode::MOUSE_MODE_CAPTURED, events, shot);
+		for (const Ref<InputEvent> &event : events) {
+			input->parse_input_event(event);
+		}
+		if (!shot.is_empty() && !_save_play_shot(shot)) {
+			return;
+		}
+		if (!play_runner.is_done()) {
+			return;
+		}
+		play_running = false;
+		if (!_answer_play_command(String())) {
+			return;
+		}
+	}
+	_wait_for_play_command();
+}
+
+// Blocks, so that the game stands still and draws nothing until there is something to do.
+void ReviewHarness::_wait_for_play_command() {
+	uint64_t since = OS::get_singleton()->get_ticks_msec();
+	while (true) {
+		const String path = options.out_path.path_join("in").path_join(vformat("%06d.json", play_command + 1));
+		if (!FileAccess::exists(path)) {
+			if (double(OS::get_singleton()->get_ticks_msec() - since) / 1000.0 >= options.idle_seconds) {
+				_finish_ok(vformat("closed after %s s without a command", String::num(options.idle_seconds)));
+				return;
+			}
+			OS::get_singleton()->delay_usec(5000);
+			continue;
+		}
+
+		play_command++;
+		play_images.clear();
+		const Variant parsed = JSON::parse_string(FileAccess::get_file_as_string(path));
+		const Dictionary command = parsed.get_type() == Variant::DICTIONARY ? Dictionary(parsed) : Dictionary();
+		if (command.has("quit")) {
+			if (_answer_play_command(String())) {
+				_finish_ok("closed by a command");
+			}
+			return;
+		}
+		Vector<PlayStep> steps;
+		String error;
+		if (PlayStep::parse_all(command.get("steps", Variant()), steps, error) == OK) {
+			play_runner.start(steps);
+			play_running = true;
+			return;
+		}
+		if (!_answer_play_command(error)) {
+			return;
+		}
+		since = OS::get_singleton()->get_ticks_msec();
+	}
+}
+
+bool ReviewHarness::_save_play_shot(const String &p_name) {
+	const Ref<Image> image = get_tree()->get_root()->get_texture()->get_image();
+	if (image.is_null() || image->is_empty()) {
+		_fail(EXIT_CODE_RENDERER, vformat("The window returned no image for \"%s\".", p_name));
+		return false;
+	}
+	image->convert(Image::FORMAT_RGB8);
+	const String file_name = vformat("%03d_%s.png", play_command, p_name);
+	const Error err = image->save_png(options.out_path.path_join(file_name));
+	if (err != OK) {
+		_fail(EXIT_CODE_IO, vformat("Cannot save %s (error %d).", file_name, int(err)));
+		return false;
+	}
+	play_images.push_back(file_name);
+	return true;
+}
+
+bool ReviewHarness::_answer_play_command(const String &p_error) {
+	Dictionary answer;
+	answer["ok"] = p_error.is_empty();
+	answer["error"] = p_error;
+	answer["images"] = play_images.duplicate();
+	answer["seconds"] = play_seconds;
+	answer["mouse"] = Array{ double(play_runner.get_mouse_position().x), double(play_runner.get_mouse_position().y) };
+	const Camera3D *camera = get_tree()->get_root()->get_camera_3d();
+	if (camera != nullptr) {
+		Dictionary info = _camera_info(camera);
+		info["name"] = String(camera->get_name());
+		const ReviewCamera3D *review = Object::cast_to<ReviewCamera3D>(camera);
+		info["on_path"] = review != nullptr && review->is_playing();
+		answer["camera"] = info;
+	}
+	return _write_json(options.out_path.path_join("out").path_join(vformat("%06d.json", play_command)), answer, "  ");
+}
+
+// Doesn't report problems: it is called when the run ends, also because of an I/O error.
+void ReviewHarness::_write_play_closed(int p_exit_code, const String &p_message) {
+	if (options.mode != ReviewHarnessOptions::MODE_PLAY) {
+		return;
+	}
+	Dictionary closed;
+	closed["exit_code"] = p_exit_code;
+	closed["message"] = p_message;
+	_store_json(options.out_path.path_join("closed.json"), closed, "  ");
 }
 
 void ReviewHarness::_bind_methods() {

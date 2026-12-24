@@ -28,6 +28,7 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
+#include "offscreen_windows.h"
 #include "os_windows.h"
 
 #include "core/profiling/profiling.h"
@@ -66,6 +67,11 @@ char *wc_to_utf8(const wchar_t *wc) {
 }
 
 int widechar_main(int argc, wchar_t **argv) {
+	int offscreen_exit_code = 0;
+	if (OffscreenWindows::start_if_requested(argc, argv, offscreen_exit_code)) {
+		return offscreen_exit_code;
+	}
+
 	godot_init_profiler();
 
 	// Prevent Windows from replacing the window with a "ghost" when the main

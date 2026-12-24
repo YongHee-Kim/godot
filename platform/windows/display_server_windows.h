@@ -405,6 +405,7 @@ class DisplayServerWindows : public DisplayServer {
 	JoypadSDL *joypad_sdl = nullptr;
 #endif
 	HHOOK mouse_monitor = nullptr;
+	String offscreen_clipboard; // Used instead of the user's with `--offscreen`.
 	List<DisplayServerEnums::WindowID> popup_list;
 	uint64_t time_since_popup = 0;
 

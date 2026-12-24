@@ -19,6 +19,7 @@ common_win = [
     "windows_terminal_logger.cpp",
     "windows_utils.cpp",
     "native_menu_windows.cpp",
+    "offscreen_windows.cpp",
     "gl_manager_windows_native.cpp",
     "wgl_detect_version.cpp",
     "rendering_context_driver_vulkan_windows.cpp",

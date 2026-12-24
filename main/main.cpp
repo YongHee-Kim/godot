@@ -245,6 +245,7 @@ static bool init_fullscreen = false;
 static bool init_maximized = false;
 static bool init_windowed = false;
 static bool init_always_on_top = false;
+static bool init_offscreen = false;
 static bool init_use_custom_pos = false;
 static bool init_use_custom_screen = false;
 static Vector2 init_custom_pos;
@@ -570,6 +571,7 @@ void Main::print_help(const char *p_binary) {
 	print_help_option("--gpu-index <device_index>", "Use a specific GPU (only available on the Forward+/Mobile renderers; run with --verbose to get a list of available devices).\n");
 	print_help_option("--text-driver <driver>", "Text driver (used for font rendering, bidirectional support and shaping).\n");
 	print_help_option("--tablet-driver <driver>", "Pen tablet input driver.\n");
+	print_help_option("--offscreen", "Draw as usual, but on a hidden desktop, without sound (unless --audio-driver is given) or real input devices. Windows only.\n");
 	print_help_option("--headless", "Enable headless mode (--display-driver headless --audio-driver Dummy). Useful for servers and with --script.\n");
 	print_help_option("--log-file <file>", "Write output/error log to the specified path instead of the default location defined by the project.\n");
 	print_help_option("", "<file> path should be absolute or relative to the project directory.\n");
@@ -1472,6 +1474,14 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 				goto error;
 			}
 
+		} else if (arg == "--offscreen") { // See platform/windows/offscreen_windows.h.
+#ifdef WINDOWS_ENABLED
+			init_offscreen = true;
+#else
+			OS::get_singleton()->print("--offscreen is only supported on Windows, aborting.\n");
+			goto error;
+#endif
+
 		} else if (arg == "--headless") { // enable headless mode (no audio, no rendering).
 
 			audio_driver = NULL_AUDIO_DRIVER;
@@ -2059,6 +2069,11 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 		}
 
 		I = N;
+	}
+
+	if (init_offscreen && display_driver == NULL_DISPLAY_DRIVER) {
+		OS::get_singleton()->print("--offscreen draws everything and --headless draws nothing, so they can't be combined. Aborting.\n");
+		goto error;
 	}
 
 #ifdef TOOLS_ENABLED
@@ -2822,6 +2837,9 @@ Error Main::setup(const char *execpath, int argc, char *argv[], bool p_second_ph
 	GLOBAL_DEF_NOVAL(PropertyInfo(Variant::STRING, "display/display_server/driver.macos", PROPERTY_HINT_ENUM, "default,macos,headless"), "default");
 
 	GLOBAL_DEF_RST_NOVAL("audio/driver/driver", AudioDriverManager::get_driver(0)->get_name());
+	if (init_offscreen && audio_driver.is_empty()) {
+		audio_driver = NULL_AUDIO_DRIVER; // Silent unless a driver was asked for.
+	}
 	if (audio_driver.is_empty()) { // Specified in project.godot.
 #ifndef WEB_ENABLED
 		if (project_manager) {

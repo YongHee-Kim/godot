@@ -34,6 +34,7 @@
 #include "key_mapping_windows.h"
 #include "native_menu_windows.h"
 #include "os_windows.h"
+#include "offscreen_windows.h"
 #include "tts_windows.h"
 #include "wgl_detect_version.h"
 #include "winrt_utils.h"
@@ -396,6 +397,9 @@ TypedArray<Dictionary> DisplayServerWindows::tts_get_voices() const {
 }
 
 void DisplayServerWindows::tts_speak(const String &p_text, const String &p_voice, int p_volume, float p_pitch, float p_rate, int64_t p_utterance_id, bool p_interrupt) {
+	if (OffscreenWindows::is_active()) {
+		return; // Silent.
+	}
 	if (unlikely(!tts)) {
 		initialize_tts();
 	}
@@ -1017,6 +1021,9 @@ void DisplayServerWindows::process_file_dialog_callbacks() {
 }
 
 void DisplayServerWindows::beep() const {
+	if (OffscreenWindows::is_active()) {
+		return; // Silent.
+	}
 	MessageBeep(MB_OK);
 }
 
@@ -1098,6 +1105,9 @@ void DisplayServerWindows::warp_mouse(const Point2i &p_position) {
 }
 
 Point2i DisplayServerWindows::mouse_get_position() const {
+	if (OffscreenWindows::is_active()) { // The real mouse is on another desktop; only simulated input counts.
+		return window_get_position(DisplayServerEnums::MAIN_WINDOW_ID) + Point2i(Input::get_singleton()->get_mouse_position());
+	}
 	POINT p;
 	GetCursorPos(&p);
 	return Point2i(p.x, p.y) - _get_screens_origin();
@@ -1127,6 +1137,11 @@ BitField<MouseButtonMask> DisplayServerWindows::mouse_get_button_state() const {
 
 void DisplayServerWindows::clipboard_set(const String &p_text) {
 	_THREAD_SAFE_METHOD_
+
+	if (OffscreenWindows::is_active()) { // All desktops share the clipboard, and that one is the user's.
+		offscreen_clipboard = p_text;
+		return;
+	}
 
 	if (!windows.has(DisplayServerEnums::MAIN_WINDOW_ID)) {
 		return;
@@ -1169,6 +1184,10 @@ void DisplayServerWindows::clipboard_set(const String &p_text) {
 String DisplayServerWindows::clipboard_get() const {
 	_THREAD_SAFE_METHOD_
 
+	if (OffscreenWindows::is_active()) {
+		return offscreen_clipboard;
+	}
+
 	if (!windows.has(DisplayServerEnums::MAIN_WINDOW_ID)) {
 		return String();
 	}
@@ -1209,7 +1228,7 @@ void DisplayServerWindows::clipboard_set_image(const Ref<Image> &p_image) {
 
 	ERR_FAIL_COND_MSG(p_image.is_null() || p_image->is_empty(), "Invalid image.");
 
-	if (!windows.has(DisplayServerEnums::MAIN_WINDOW_ID)) {
+	if (OffscreenWindows::is_active() || !windows.has(DisplayServerEnums::MAIN_WINDOW_ID)) {
 		return;
 	}
 
@@ -1309,6 +1328,9 @@ void DisplayServerWindows::clipboard_set_image(const Ref<Image> &p_image) {
 
 Ref<Image> DisplayServerWindows::clipboard_get_image() const {
 	Ref<Image> image;
+	if (OffscreenWindows::is_active()) {
+		return image;
+	}
 	if (!windows.has(last_focused_window)) {
 		return image; // No focused window?
 	}
@@ -1383,12 +1405,18 @@ Ref<Image> DisplayServerWindows::clipboard_get_image() const {
 }
 
 bool DisplayServerWindows::clipboard_has() const {
+	if (OffscreenWindows::is_active()) {
+		return !offscreen_clipboard.is_empty();
+	}
 	return (IsClipboardFormatAvailable(CF_TEXT) ||
 			IsClipboardFormatAvailable(CF_UNICODETEXT) ||
 			IsClipboardFormatAvailable(CF_OEMTEXT));
 }
 
 bool DisplayServerWindows::clipboard_has_image() const {
+	if (OffscreenWindows::is_active()) {
+		return false;
+	}
 	UINT png_format = RegisterClipboardFormatA("PNG");
 	return ((png_format && IsClipboardFormatAvailable(png_format)) || IsClipboardFormatAvailable(CF_DIB));
 }
@@ -1958,6 +1986,9 @@ float DisplayServerWindows::screen_get_refresh_rate(int p_screen) const {
 }
 
 void DisplayServerWindows::screen_set_keep_on(bool p_enable) {
+	if (OffscreenWindows::is_active()) {
+		return; // The user's monitor may go to sleep.
+	}
 	if (keep_screen_on == p_enable) {
 		return;
 	}
@@ -8629,8 +8660,10 @@ DisplayServerWindows::DisplayServerWindows(const String &p_rendering_driver, Dis
 	window_set_vsync_mode(p_vsync_mode, DisplayServerEnums::MAIN_WINDOW_ID);
 
 #ifdef SDL_ENABLED
-	joypad_sdl = memnew(JoypadSDL);
-	if (joypad_sdl->initialize() != OK) {
+	if (!OffscreenWindows::is_active()) { // The user's controllers are not for a hidden game.
+		joypad_sdl = memnew(JoypadSDL);
+	}
+	if (joypad_sdl && joypad_sdl->initialize() != OK) {
 		ERR_PRINT("Couldn't initialize SDL joypad input driver.");
 		memdelete(joypad_sdl);
 		joypad_sdl = nullptr;
@@ -8785,7 +8818,9 @@ DisplayServerWindows::~DisplayServerWindows() {
 	}
 
 #ifdef SDL_ENABLED
-	memdelete(joypad_sdl);
+	if (joypad_sdl) {
+		memdelete(joypad_sdl);
+	}
 #endif
 	touch_state.clear();
 

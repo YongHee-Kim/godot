@@ -32,6 +32,7 @@
 
 #include "display_server_windows.h"
 #include "lang_table.h"
+#include "offscreen_windows.h"
 #include "windows_terminal_logger.h"
 #include "windows_utils.h"
 #include "winrt_utils.h"
@@ -249,6 +250,10 @@ BOOL WINAPI HandlerRoutine(_In_ DWORD dwCtrlType) {
 #endif
 
 void OS_Windows::alert(const String &p_alert, const String &p_title) {
+	if (OffscreenWindows::is_active()) {
+		::print_error(vformat("%s: %s", p_title, p_alert)); // Nobody could see or close a message box.
+		return;
+	}
 	MessageBoxW(nullptr, (LPCWSTR)(p_alert.utf16().get_data()), (LPCWSTR)(p_title.utf16().get_data()), MB_OK | MB_ICONEXCLAMATION | MB_TASKMODAL);
 }
 
@@ -2605,6 +2610,9 @@ bool OS_Windows::_check_internal_feature_support(const String &p_feature) {
 	}
 	if (p_feature == "pc") {
 		return true;
+	}
+	if (p_feature == "offscreen") {
+		return OffscreenWindows::is_active();
 	}
 
 	return false;

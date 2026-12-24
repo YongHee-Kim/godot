@@ -30,7 +30,7 @@
 
 #pragma once
 
-#include "../zone_visibility_3d.h"
+#include "../rendering/zone_visibility_3d.h"
 
 #include "core/object/class_db.h"
 #include "scene/3d/camera_3d.h"

@@ -30,7 +30,7 @@
 
 #pragma once
 
-#include "../speed_test.h"
+#include "../review/speed_test.h"
 
 #include "tests/test_macros.h"
 

@@ -30,8 +30,8 @@
 
 #pragma once
 
-#include "../play_steps.h"
-#include "../review_harness.h"
+#include "../review/play_steps.h"
+#include "../review/review_harness.h"
 
 #include "core/io/json.h"
 #include "tests/test_macros.h"

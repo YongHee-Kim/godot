@@ -31,7 +31,7 @@
 #pragma once
 
 #include "core/math/vector2i.h"
-#include "graphics_options.h"
+#include "../rendering/graphics_options.h"
 #include "play_steps.h"
 
 #include "core/io/image.h"

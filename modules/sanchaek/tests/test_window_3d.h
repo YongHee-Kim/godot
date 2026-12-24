@@ -30,10 +30,10 @@
 
 #pragma once
 
-#include "../graphics_options.h"
-#include "../window_glass_3d.h"
-#include "../room_probe_3d.h"
-#include "../zone_visibility_3d.h"
+#include "../rendering/graphics_options.h"
+#include "../rendering/window_glass_3d.h"
+#include "../rendering/room_probe_3d.h"
+#include "../rendering/zone_visibility_3d.h"
 
 #include "scene/3d/camera_3d.h"
 #include "scene/3d/light_3d.h"

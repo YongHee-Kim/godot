@@ -30,7 +30,7 @@
 
 #pragma once
 
-#include "../sanchaek_config.h"
+#include "../app/sanchaek_config.h"
 
 #include "core/object/class_db.h"
 #include "tests/test_macros.h"

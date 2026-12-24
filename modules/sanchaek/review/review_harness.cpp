@@ -30,10 +30,10 @@
 
 #include "review_harness.h"
 
-#include "review_camera_3d.h"
-#include "mirror_3d.h"
-#include "sanchaek_config.h"
-#include "zone_visibility_3d.h"
+#include "../app/sanchaek_config.h"
+#include "../player/review_camera_3d.h"
+#include "../rendering/mirror_3d.h"
+#include "../rendering/zone_visibility_3d.h"
 
 #include "core/config/engine.h"
 #include "core/input/input.h"

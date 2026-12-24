@@ -30,8 +30,8 @@
 
 #pragma once
 
-#include "../review_camera_3d.h"
-#include "../space_collision.h"
+#include "../player/review_camera_3d.h"
+#include "../player/space_collision.h"
 #include "input_actions.h"
 
 #include "core/input/input.h"

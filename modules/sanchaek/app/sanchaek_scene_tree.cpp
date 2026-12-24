@@ -30,8 +30,8 @@
 
 #include "sanchaek_scene_tree.h"
 
-#include "graphics_options.h"
-#include "review_harness.h"
+#include "../rendering/graphics_options.h"
+#include "../review/review_harness.h"
 
 #include "core/config/engine.h"
 #include "core/object/class_db.h"

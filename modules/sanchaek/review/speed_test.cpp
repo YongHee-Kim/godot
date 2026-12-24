@@ -30,8 +30,8 @@
 
 #include "speed_test.h"
 
-#include "player_actions.h"
-#include "review_camera_3d.h"
+#include "../player/player_actions.h"
+#include "../player/review_camera_3d.h"
 
 #include "core/config/engine.h"
 #include "core/input/input_event.h"

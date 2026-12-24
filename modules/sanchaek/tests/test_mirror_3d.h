@@ -30,9 +30,9 @@
 
 #pragma once
 
-#include "../graphics_options.h"
-#include "../mirror_3d.h"
-#include "../zone_visibility_3d.h"
+#include "../rendering/graphics_options.h"
+#include "../rendering/mirror_3d.h"
+#include "../rendering/zone_visibility_3d.h"
 
 #include "core/math/random_pcg.h"
 #include "core/object/class_db.h"

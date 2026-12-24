@@ -30,16 +30,16 @@
 
 #include "register_types.h"
 
-#include "colour_cycler.h"
-#include "mirror_3d.h"
-#include "review_camera_3d.h"
-#include "review_harness.h"
-#include "sanchaek_config.h"
-#include "sanchaek_scene_tree.h"
-#include "speed_test.h"
-#include "window_glass_3d.h"
-#include "room_probe_3d.h"
-#include "zone_visibility_3d.h"
+#include "app/sanchaek_config.h"
+#include "app/sanchaek_scene_tree.h"
+#include "player/review_camera_3d.h"
+#include "rendering/mirror_3d.h"
+#include "rendering/room_probe_3d.h"
+#include "rendering/window_glass_3d.h"
+#include "rendering/zone_visibility_3d.h"
+#include "review/colour_cycler.h"
+#include "review/review_harness.h"
+#include "review/speed_test.h"
 
 #include "core/object/class_db.h"
 

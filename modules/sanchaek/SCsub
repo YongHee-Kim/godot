@@ -6,6 +6,8 @@ Import("env_modules")
 
 env_sanchaek = env_modules.Clone()
 env_sanchaek.add_source_files(env.modules_sources, "*.cpp")
+for folder in ["app", "player", "rendering", "review"]:
+    env_sanchaek.add_source_files(env.modules_sources, folder + "/*.cpp")
 
 if env.editor_build:
     env_sanchaek.add_source_files(env.modules_sources, "./editor/*.cpp")

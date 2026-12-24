@@ -30,7 +30,7 @@
 
 #pragma once
 
-#include "../graphics_options.h"
+#include "../rendering/graphics_options.h"
 
 #include "core/io/file_access.h"
 #include "tests/test_macros.h"

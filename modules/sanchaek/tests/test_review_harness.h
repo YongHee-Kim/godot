@@ -30,9 +30,9 @@
 
 #pragma once
 
-#include "../review_camera_3d.h"
-#include "../review_harness.h"
-#include "../sanchaek_scene_tree.h"
+#include "../player/review_camera_3d.h"
+#include "../review/review_harness.h"
+#include "../app/sanchaek_scene_tree.h"
 
 #include "core/object/class_db.h"
 #include "scene/3d/camera_3d.h"

@@ -30,7 +30,7 @@
 
 #pragma once
 
-#include "../review_camera_3d.h"
+#include "../player/review_camera_3d.h"
 
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"

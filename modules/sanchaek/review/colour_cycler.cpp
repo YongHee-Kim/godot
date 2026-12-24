@@ -30,7 +30,7 @@
 
 #include "colour_cycler.h"
 
-#include "player_actions.h"
+#include "../player/player_actions.h"
 
 #include "core/config/engine.h"
 #include "core/input/input_event.h"

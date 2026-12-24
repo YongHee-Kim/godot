@@ -593,7 +593,13 @@ void ResourceLoader::_run_load_task(void *p_userdata) {
 					load_task.resource = old_res;
 				}
 			} else {
+				// Emitting `changed` locks `thread_load_mutex`. `_load_start()` locks the cache while it holds that one,
+				// so doing it here, with the cache locked, could leave both threads waiting for each other.
+				load_task.resource->_block_emit_changed();
 				load_task.resource->set_path(load_task.local_path);
+				ResourceCache::lock.unlock();
+				pending_unlock = false;
+				load_task.resource->_unblock_emit_changed();
 			}
 			if (pending_unlock) {
 				ResourceCache::lock.unlock();

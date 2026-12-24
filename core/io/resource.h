@@ -68,6 +68,7 @@ protected:
 
 private:
 	friend class ResourceCache;
+	friend class ResourceLoader; // Holds back `changed` while it has the cache locked.
 
 	String name;
 	String path_cache;

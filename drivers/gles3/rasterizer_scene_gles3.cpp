@@ -4491,7 +4491,7 @@ void RasterizerSceneGLES3::sub_surface_scattering_set_quality(RSE::SubSurfaceSca
 void RasterizerSceneGLES3::sub_surface_scattering_set_scale(float p_scale, float p_depth_scale) {
 }
 
-TypedArray<Image> RasterizerSceneGLES3::bake_render_uv2(RID p_base, const TypedArray<RID> &p_material_overrides, const Size2i &p_image_size) {
+TypedArray<Image> RasterizerSceneGLES3::bake_render_uv2(RID p_base, const TypedArray<RID> &p_material_overrides, const Size2i &p_image_size, int32_t p_instance_uniforms_offset) {
 	GLES3::Config *config = GLES3::Config::get_singleton();
 	ERR_FAIL_COND_V_MSG(p_image_size.width <= 0, TypedArray<Image>(), "Image width must be greater than 0.");
 	ERR_FAIL_COND_V_MSG(p_image_size.height <= 0, TypedArray<Image>(), "Image height must be greater than 0.");
@@ -4571,6 +4571,7 @@ TypedArray<Image> RasterizerSceneGLES3::bake_render_uv2(RID p_base, const TypedA
 	}
 
 	gi_inst->set_surface_materials(materials);
+	gi_inst->set_instance_shader_uniforms_offset(p_instance_uniforms_offset);
 
 	if (cull_argument.size() == 0) {
 		cull_argument.push_back(nullptr);

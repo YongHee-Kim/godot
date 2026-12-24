@@ -70,7 +70,12 @@ void RenderingServer::_particles_request_process_time_bind_compat_109142(RID p_p
 	particles_request_process_time(p_particles, p_request_process_time, 0.0);
 }
 
+TypedArray<Image> RenderingServer::_bake_render_uv2_bind_compat_sanchaek(RID p_base, const TypedArray<RID> &p_material_overrides, const Size2i &p_image_size) {
+	return bake_render_uv2(p_base, p_material_overrides, p_image_size, RID());
+}
+
 void RenderingServer::_bind_compatibility_methods() {
+	ClassDB::bind_compatibility_method(D_METHOD("bake_render_uv2", "base", "material_overrides", "image_size"), &RenderingServer::_bake_render_uv2_bind_compat_sanchaek);
 	ClassDB::bind_compatibility_method(D_METHOD("multimesh_allocate_data", "multimesh", "instances", "transform_format", "color_format", "custom_data_format"), &RenderingServer::_multimesh_allocate_data_bind_compat_99455, DEFVAL(false), DEFVAL(false));
 	ClassDB::bind_compatibility_method(D_METHOD("environment_set_fog", "env", "enable", "light_color", "light_energy", "sun_scatter", "density", "height", "height_density", "aerial_perspective", "sky_affect"), &RenderingServer::_environment_set_fog_bind_compat_84792);
 	ClassDB::bind_compatibility_method(D_METHOD("canvas_item_add_multiline", "item", "points", "colors", "width"), &RenderingServer::_canvas_item_add_multiline_bind_compat_84523, DEFVAL(-1.0));

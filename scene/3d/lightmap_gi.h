@@ -231,6 +231,7 @@ private:
 		NodePath node_path;
 		int32_t subindex = 0;
 		Ref<Mesh> mesh;
+		RID instance; // Whose instance shader uniforms the mesh is drawn with.
 		float lightmap_scale = 0.0;
 		Vector<Ref<Material>> overrides;
 	};

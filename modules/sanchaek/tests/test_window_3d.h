@@ -32,7 +32,7 @@
 
 #include "../graphics_options.h"
 #include "../window_glass_3d.h"
-#include "../window_probe_3d.h"
+#include "../room_probe_3d.h"
 #include "../zone_visibility_3d.h"
 
 #include "scene/3d/camera_3d.h"
@@ -113,10 +113,10 @@ TEST_CASE("[SceneTree][sanchaek] WindowGlass3D reflects exactly only close by, a
 	memdelete(root);
 }
 
-TEST_CASE("[SceneTree][sanchaek] WindowProbe3D takes a new picture after the light has changed and settled") {
+TEST_CASE("[SceneTree][sanchaek] RoomProbe3D takes a new picture after the light has changed and settled") {
 	Node3D *root = memnew(Node3D);
 	Camera3D *camera = memnew(Camera3D);
-	WindowProbe3D *probe = memnew(WindowProbe3D);
+	RoomProbe3D *probe = memnew(RoomProbe3D);
 	probe->set_size(Vector3(4, 3, 4));
 	OmniLight3D *lamp = memnew(OmniLight3D);
 	lamp->set_param(Light3D::PARAM_RANGE, 3);
@@ -139,7 +139,7 @@ TEST_CASE("[SceneTree][sanchaek] WindowProbe3D takes a new picture after the lig
 		}
 		return count;
 	};
-	const int one = WindowProbe3D::PICTURE_FRAMES;
+	const int one = RoomProbe3D::PICTURE_FRAMES;
 
 	CHECK(frames_taking() == one); // The first one.
 	CHECK(frames_taking() == 0);
@@ -180,13 +180,74 @@ TEST_CASE("[SceneTree][sanchaek] WindowProbe3D takes a new picture after the lig
 	CHECK(frames_taking() == 0);
 	camera->look_at_from_position(Vector3(0, 0, 8), Vector3());
 	CHECK(frames_taking() == one);
-	GraphicsOptions::current.window_reflections = false;
+	GraphicsOptions::current.window_reflections = false; // Metal still needs the picture.
+	GraphicsOptions::current.metal_reflections = false;
 	lamp->show();
 	CHECK(frames_taking() == 0);
 	GraphicsOptions::current = GraphicsOptions();
 	CHECK(frames_taking() == one);
 
 	SceneTree::get_singleton()->get_root()->remove_child(root);
+	memdelete(root);
+}
+
+TEST_CASE("[SceneTree][sanchaek] RoomProbe3D shows its picture to panes and metal, as the options say") {
+	const auto painted = [](const Variant &p_metal) {
+		Ref<Shader> shader;
+		shader.instantiate();
+		shader->set_code("shader_type spatial;");
+		Ref<ShaderMaterial> material;
+		material.instantiate();
+		material->set_shader(shader);
+		material->set_shader_parameter("metal", p_metal);
+		Ref<BoxMesh> mesh;
+		mesh.instantiate();
+		mesh->set_material(material);
+		MeshInstance3D *object = memnew(MeshInstance3D);
+		object->set_mesh(mesh);
+		return object;
+	};
+	Node3D *root = memnew(Node3D);
+	RoomProbe3D *probe = memnew(RoomProbe3D);
+	MeshInstance3D *brass = painted(1.0);
+	MeshInstance3D *joined = painted(PackedFloat32Array({ 0.0, 1.0 }));
+	MeshInstance3D *wall = painted(0.0);
+	MeshInstance3D *other = painted(Variant());
+	for (Node3D *node : { (Node3D *)probe, (Node3D *)brass, (Node3D *)joined, (Node3D *)wall, (Node3D *)other }) {
+		root->add_child(node);
+	}
+	CHECK(RoomProbe3D::get_metal_share() == 0);
+	SceneTree::get_singleton()->get_root()->add_child(root);
+	const auto frame = []() { SceneTree::get_singleton()->process(1.0 / 60); };
+	frame();
+	CHECK(brass->get_layer_mask() == (1 | RoomProbe3D::METAL_LAYER));
+	CHECK(joined->get_layer_mask() == (1 | RoomProbe3D::METAL_LAYER));
+	CHECK(wall->get_layer_mask() == 1);
+	CHECK(other->get_layer_mask() == 1);
+	CHECK(RoomProbe3D::get_metal_share() == doctest::Approx(RoomProbe3D::METAL_SHARE));
+	CHECK(probe->get_reflection_mask() == (WindowGlass3D::LAYER | RoomProbe3D::METAL_LAYER));
+
+	MeshInstance3D *late = painted(1.0);
+	root->add_child(late);
+	frame();
+	CHECK((late->get_layer_mask() & RoomProbe3D::METAL_LAYER) != 0);
+
+	GraphicsOptions::current.window_reflections = false;
+	GraphicsOptions::current.metal_strength = 2.0;
+	frame();
+	CHECK(probe->get_reflection_mask() == RoomProbe3D::METAL_LAYER);
+	CHECK(RoomProbe3D::get_metal_share() == doctest::Approx(2 * RoomProbe3D::METAL_SHARE));
+	GraphicsOptions::current = GraphicsOptions();
+	GraphicsOptions::current.metal_reflections = false;
+	frame();
+	CHECK(probe->get_reflection_mask() == WindowGlass3D::LAYER);
+	CHECK(RoomProbe3D::get_metal_share() == 0);
+	GraphicsOptions::current = GraphicsOptions();
+	frame();
+	CHECK(RoomProbe3D::get_metal_share() > 0);
+
+	SceneTree::get_singleton()->get_root()->remove_child(root);
+	CHECK(RoomProbe3D::get_metal_share() == 0); // Without a probe there is nothing to reflect.
 	memdelete(root);
 }
 
@@ -210,7 +271,7 @@ TEST_CASE("[SceneTree][sanchaek] ZoneVisibility3D hides nothing around a probe t
 	thing->set_mesh(box);
 	thing->set_position(Vector3(10.4, 1, 2));
 	root->add_child(thing);
-	WindowProbe3D *probe = memnew(WindowProbe3D);
+	RoomProbe3D *probe = memnew(RoomProbe3D);
 	probe->set_size(Vector3(4, 3, 4));
 	probe->set_position(Vector3(6.2, 1.5, 2));
 	root->add_child(probe);

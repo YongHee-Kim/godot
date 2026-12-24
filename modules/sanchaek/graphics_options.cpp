@@ -60,6 +60,12 @@ static const char *const SECTIONS[][2] = {
 			"; A window closer than this many metres reflects exactly, as a mirror does. Further away it shows a cheap,\n"
 			"; slightly inaccurate picture of the room. From 0.0 (never exact, cheapest) to 20.0.\n"
 			"exact_distance=2.5\n" },
+	{ "[metal]",
+			"; true: metal takes in the blurred colours of the room around it. false: it is plain paint, the cheapest.\n"
+			"reflections=true\n"
+			"\n"
+			"; How much, from 0.0 to 2.0. More shows more of the room and less of the metal's own lit colour.\n"
+			"strength=1.0\n" },
 };
 
 static void _read_switch(const String &p_name, const Variant &p_value, bool &r_option, Vector<String> &r_problems) {
@@ -103,6 +109,10 @@ Error GraphicsOptions::load(const String &p_path, GraphicsOptions &r_options, Ve
 				_read_number(name, value, 0.0, MAX_WINDOW_STRENGTH, options.window_strength, r_problems);
 			} else if (name == "windows/exact_distance") {
 				_read_number(name, value, 0.0, MAX_WINDOW_EXACT_DISTANCE, options.window_exact_distance, r_problems);
+			} else if (name == "metal/reflections") {
+				_read_switch(name, value, options.metal_reflections, r_problems);
+			} else if (name == "metal/strength") {
+				_read_number(name, value, 0.0, MAX_METAL_STRENGTH, options.metal_strength, r_problems);
 			} else {
 				r_problems.push_back(vformat("%s is not an option", name));
 			}
@@ -152,7 +162,7 @@ static void _load_user_file() {
 	GraphicsOptions::current = options;
 
 	const String path = ProjectSettings::get_singleton()->globalize_path(GraphicsOptions::USER_PATH);
-	print_line(vformat("Graphics options: mirrors %s, resolution %.2f; windows %s, strength %.2f, exact within %.1f m (%s)", options.mirror_reflections ? "on" : "off", options.mirror_resolution, options.window_reflections ? "on" : "off", options.window_strength, options.window_exact_distance, path));
+	print_line(vformat("Graphics options: mirrors %s, resolution %.2f; windows %s, strength %.2f, exact within %.1f m; metal %s, strength %.2f (%s)", options.mirror_reflections ? "on" : "off", options.mirror_resolution, options.window_reflections ? "on" : "off", options.window_strength, options.window_exact_distance, options.metal_reflections ? "on" : "off", options.metal_strength, path));
 	for (const String &problem : problems) {
 		WARN_PRINT(vformat("%s: %s. The default is used.", path, problem));
 	}

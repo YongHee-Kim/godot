@@ -35,7 +35,7 @@
 // A window pane that reflects a little of the room, seen from inside (G01-F14-T03).
 //
 // The mesh follows the same rules as a mirror's: flat, in its own XY plane, facing +Z, into the room. One pane may
-// cover several windows in one wall. From afar it shows the picture that the room's WindowProbe3D took. When the viewer
+// cover several windows in one wall. From afar it shows the picture that the room's RoomProbe3D took. When the viewer
 // comes closer than `GraphicsOptions::window_exact_distance`, it fades to an exact reflection, drawn as a mirror's.
 //
 // The material (`window_glass.gdshader`) needs the parameters of a mirror's, `reflection_share` and `strength`.

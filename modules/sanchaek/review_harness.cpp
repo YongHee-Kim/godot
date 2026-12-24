@@ -556,6 +556,8 @@ Dictionary ReviewHarness::_base_meta() const {
 	graphics["window_reflections"] = GraphicsOptions::current.window_reflections;
 	graphics["window_strength"] = double(GraphicsOptions::current.window_strength);
 	graphics["window_exact_distance"] = double(GraphicsOptions::current.window_exact_distance);
+	graphics["metal_reflections"] = GraphicsOptions::current.metal_reflections;
+	graphics["metal_strength"] = double(GraphicsOptions::current.metal_strength);
 	meta["graphics"] = graphics;
 	// The size --sanchaek-window asked for (null when unguarded), and every time the guard acted.
 	meta["window_expected"] = options.window_size == Size2i() ? Variant() : Variant(_size_to_array(options.window_size));

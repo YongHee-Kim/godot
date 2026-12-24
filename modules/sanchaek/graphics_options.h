@@ -42,6 +42,7 @@ struct GraphicsOptions {
 	static constexpr float MIN_MIRROR_RESOLUTION = 0.25;
 	static constexpr float MAX_WINDOW_STRENGTH = 4.0;
 	static constexpr float MAX_WINDOW_EXACT_DISTANCE = 20.0;
+	static constexpr float MAX_METAL_STRENGTH = 2.0;
 
 	bool mirror_reflections = true;
 	float mirror_resolution = 1.0; // Pixels of a reflection per pixel of the screen, along each side.
@@ -49,6 +50,9 @@ struct GraphicsOptions {
 	bool window_reflections = true;
 	float window_strength = 1.0; // 1 is real double glazing, about 14 % seen straight on.
 	float window_exact_distance = 2.5; // Metres within which a window reflects exactly, as a mirror does. 0: never.
+
+	bool metal_reflections = true;
+	float metal_strength = 1.0; // 1 is the look we chose: about half paint, half reflection.
 
 	// The options in use.
 	static GraphicsOptions current;

@@ -69,6 +69,13 @@ TEST_CASE("[sanchaek] GraphicsOptions reads the file it writes") {
 	CHECK(options.window_strength == doctest::Approx(0.5));
 	CHECK(options.window_exact_distance == 0);
 	CHECK(options.mirror_reflections);
+	CHECK(options.metal_reflections);
+
+	CHECK(read("[metal]\nreflections=false\nstrength=2\n", options, problems) == OK);
+	CHECK(problems.is_empty());
+	CHECK_FALSE(options.metal_reflections);
+	CHECK(options.metal_strength == doctest::Approx(2.0));
+	CHECK(options.window_reflections);
 }
 
 TEST_CASE("[sanchaek] GraphicsOptions adds only the sections that an older file lacks") {
@@ -77,6 +84,7 @@ TEST_CASE("[sanchaek] GraphicsOptions adds only the sections that an older file 
 	const String missing = GraphicsOptions::missing_sections(older);
 	CHECK_FALSE(missing.contains("[mirrors]"));
 	CHECK(missing.contains("[windows]"));
+	CHECK(missing.contains("[metal]"));
 
 	GraphicsOptions options;
 	Vector<String> problems;
@@ -100,6 +108,10 @@ TEST_CASE("[sanchaek] GraphicsOptions keeps the default where the file has a mis
 	CHECK(read("[windows]\nstrength=9\nexact_distance=\"near\"\n", options, problems) == OK);
 	CHECK(problems.size() == 2);
 	CHECK(options.window_strength == doctest::Approx(1.0));
+	CHECK(read("[metal]\nreflections=1\nstrength=2.5\n", options, problems) == OK);
+	CHECK(problems.size() == 2);
+	CHECK(options.metal_reflections);
+	CHECK(options.metal_strength == doctest::Approx(1.0));
 
 	ERR_PRINT_OFF;
 	CHECK(read("[mirrors]\nreflections=maybe\n", options, problems) != OK);

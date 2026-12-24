@@ -1,5 +1,5 @@
 /**************************************************************************/
-/*  window_probe_3d.cpp                                                   */
+/*  room_probe_3d.cpp                                                     */
 /**************************************************************************/
 /*                         This file is part of:                          */
 /*                             GODOT ENGINE                               */
@@ -28,41 +28,82 @@
 /* SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.                 */
 /**************************************************************************/
 
-#include "window_probe_3d.h"
+#include "room_probe_3d.h"
 
 #include "graphics_options.h"
 #include "window_glass_3d.h"
 
 #include "core/config/engine.h"
+#include "core/config/project_settings.h"
 #include "core/object/callable_mp.h"
 #include "core/object/class_db.h"
 #include "scene/3d/camera_3d.h"
 #include "scene/3d/light_3d.h"
+#include "scene/3d/mesh_instance_3d.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
 #include "scene/main/window.h"
+#include "scene/resources/material.h"
 #include "servers/rendering/rendering_server.h"
 
-void WindowProbe3D::_collect(Node *p_node) {
+int RoomProbe3D::count = 0;
+float RoomProbe3D::metal_share = 0;
+
+void RoomProbe3D::_set_metal_share(float p_share) {
+	if (p_share == metal_share) {
+		return;
+	}
+	metal_share = p_share;
+	if (ProjectSettings::get_singleton()->has_setting("shader_globals/metal_share")) {
+		RenderingServer::get_singleton()->global_shader_parameter_set("metal_share", metal_share);
+	}
+}
+
+bool RoomProbe3D::has_metal(const GeometryInstance3D *p_object) {
+	const auto is_metal = [](const Ref<Material> &p_material) {
+		const Ref<ShaderMaterial> material = p_material;
+		// A number, or one for each kind of part of a joined surface.
+		return material.is_valid() && material->get_shader_parameter("metal").booleanize();
+	};
+	if (is_metal(p_object->get_material_override())) {
+		return true;
+	}
+	const MeshInstance3D *object = Object::cast_to<MeshInstance3D>(p_object);
+	if (object == nullptr || object->get_mesh().is_null() || p_object->get_material_override().is_valid()) {
+		return false;
+	}
+	for (int i = 0; i < object->get_mesh()->get_surface_count(); i++) {
+		if (is_metal(object->get_active_material(i))) {
+			return true;
+		}
+	}
+	return false;
+}
+
+void RoomProbe3D::_collect(Node *p_node) {
 	if (Object::cast_to<Light3D>(p_node) != nullptr) {
 		lights.push_back(p_node->get_instance_id());
+	} else if (GeometryInstance3D *object = Object::cast_to<GeometryInstance3D>(p_node)) {
+		if (!(object->get_layer_mask() & METAL_LAYER) && has_metal(object)) {
+			object->set_layer_mask(object->get_layer_mask() | METAL_LAYER);
+		}
 	}
 	for (int i = 0; i < p_node->get_child_count(); i++) {
 		_collect(p_node->get_child(i));
 	}
 }
 
-void WindowProbe3D::_node_changed(Node *p_node) {
-	if (Object::cast_to<Light3D>(p_node) != nullptr) {
-		lights_known = false;
+void RoomProbe3D::_node_changed(Node *p_node) {
+	if (Object::cast_to<Light3D>(p_node) != nullptr || Object::cast_to<GeometryInstance3D>(p_node) != nullptr) {
+		nodes_known = false;
 	}
 }
 
-uint32_t WindowProbe3D::get_light_signature() {
-	if (!lights_known) {
+uint32_t RoomProbe3D::get_light_signature() {
+	if (!nodes_known) {
 		lights.clear();
 		_collect(get_tree()->get_root());
-		lights_known = true;
+		nodes_known = true;
 	}
 	const auto steps = [](real_t p_value, real_t p_step) {
 		return uint32_t(int32_t(Math::round(p_value / p_step)));
@@ -91,17 +132,17 @@ uint32_t WindowProbe3D::get_light_signature() {
 	return hash;
 }
 
-void WindowProbe3D::renew() {
+void RoomProbe3D::renew() {
 	// The renderer takes a new picture after any change of the probe's settings.
 	RenderingServer::get_singleton()->reflection_probe_set_max_distance(get_base(), get_max_distance());
 	frames_due = PICTURE_FRAMES;
 }
 
-bool WindowProbe3D::is_taking_picture() const {
+bool RoomProbe3D::is_taking_picture() const {
 	return taking;
 }
 
-bool WindowProbe3D::_is_in_view() const {
+bool RoomProbe3D::_is_in_view() const {
 	const Camera3D *camera = get_viewport()->get_camera_3d();
 	if (camera == nullptr) {
 		return false;
@@ -115,16 +156,22 @@ bool WindowProbe3D::_is_in_view() const {
 	return true;
 }
 
-void WindowProbe3D::_update(double p_delta) {
+void RoomProbe3D::_update(double p_delta) {
 	const GraphicsOptions &options = GraphicsOptions::current;
-	const bool now_off = !options.window_reflections || options.window_strength <= 0;
-	if (now_off != off) {
-		off = now_off;
-		RenderingServer::get_singleton()->instance_set_visible(get_instance(), !off && is_visible_in_tree());
+	const bool windows = options.window_reflections && options.window_strength > 0;
+	const bool metal = options.metal_reflections && options.metal_strength > 0;
+	_set_metal_share(metal ? MIN(METAL_SHARE * options.metal_strength, 1.0f) : 0.0f);
+	const uint32_t show_to = (windows ? WindowGlass3D::LAYER : 0) | (metal ? METAL_LAYER : 0);
+	if (show_to != shown_to) {
+		RenderingServer::get_singleton()->instance_set_visible(get_instance(), show_to != 0 && is_visible_in_tree());
+		if (show_to != 0) {
+			set_reflection_mask(show_to);
+		}
 		started = false;
+		shown_to = show_to;
 	}
 	taking = false;
-	if (off) {
+	if (shown_to == 0) {
 		return;
 	}
 
@@ -152,38 +199,43 @@ void WindowProbe3D::_update(double p_delta) {
 	}
 }
 
-void WindowProbe3D::_notification(int p_what) {
+void RoomProbe3D::_notification(int p_what) {
 	switch (p_what) {
 		case NOTIFICATION_ENTER_TREE: {
 			if (Engine::get_singleton()->is_editor_hint()) {
 				break;
 			}
-			lights_known = false;
+			nodes_known = false;
+			count++;
 			started = false;
-			get_tree()->connect("node_added", callable_mp(this, &WindowProbe3D::_node_changed));
+			get_tree()->connect("node_added", callable_mp(this, &RoomProbe3D::_node_changed));
 			set_process_internal(true);
 		} break;
 		case NOTIFICATION_INTERNAL_PROCESS: {
 			_update(get_process_delta_time());
 		} break;
 		case NOTIFICATION_EXIT_TREE: {
-			if (get_tree()->is_connected("node_added", callable_mp(this, &WindowProbe3D::_node_changed))) {
-				get_tree()->disconnect("node_added", callable_mp(this, &WindowProbe3D::_node_changed));
+			if (get_tree()->is_connected("node_added", callable_mp(this, &RoomProbe3D::_node_changed))) {
+				get_tree()->disconnect("node_added", callable_mp(this, &RoomProbe3D::_node_changed));
 			}
 			lights.clear();
 			taking = false;
+			if (!Engine::get_singleton()->is_editor_hint() && --count == 0) {
+				_set_metal_share(0);
+			}
 		} break;
 	}
 }
 
-void WindowProbe3D::_bind_methods() {
-	ClassDB::bind_method(D_METHOD("renew"), &WindowProbe3D::renew);
-	ClassDB::bind_method(D_METHOD("is_taking_picture"), &WindowProbe3D::is_taking_picture);
+void RoomProbe3D::_bind_methods() {
+	ClassDB::bind_method(D_METHOD("renew"), &RoomProbe3D::renew);
+	ClassDB::bind_method(D_METHOD("is_taking_picture"), &RoomProbe3D::is_taking_picture);
 }
 
-WindowProbe3D::WindowProbe3D() {
+RoomProbe3D::RoomProbe3D() {
 	set_process_priority(900); // After the cameras have moved, before ZoneVisibility3D hides rooms.
-	set_reflection_mask(WindowGlass3D::LAYER);
+	shown_to = WindowGlass3D::LAYER | METAL_LAYER;
+	set_reflection_mask(shown_to);
 	set_as_interior(true);
 	set_enable_box_projection(true);
 	set_enable_shadows(true);

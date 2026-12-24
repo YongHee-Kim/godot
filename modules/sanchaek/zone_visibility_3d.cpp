@@ -31,7 +31,7 @@
 #include "zone_visibility_3d.h"
 
 #include "mirror_3d.h"
-#include "window_probe_3d.h"
+#include "room_probe_3d.h"
 
 #include "core/config/engine.h"
 #include "core/object/class_db.h"
@@ -71,7 +71,7 @@ void ZoneVisibility3D::_collect(Node *p_node, const Transform3D &p_to_local) {
 			}
 		}
 		items.push_back(item);
-	} else if (Object::cast_to<WindowProbe3D>(p_node) != nullptr) {
+	} else if (Object::cast_to<RoomProbe3D>(p_node) != nullptr) {
 		probes.push_back(p_node->get_instance_id());
 	}
 	for (int i = 0; i < p_node->get_child_count(); i++) {
@@ -162,7 +162,7 @@ void ZoneVisibility3D::_update() {
 		}
 	}
 	for (const ObjectID &id : probes) {
-		const WindowProbe3D *probe = ObjectDB::get_instance<WindowProbe3D>(id);
+		const RoomProbe3D *probe = ObjectDB::get_instance<RoomProbe3D>(id);
 		if (probe != nullptr && probe->is_taking_picture()) {
 			LocalVector<int> around;
 			_find_zones(get_global_transform().affine_inverse().xform(probe->get_global_position()), around);

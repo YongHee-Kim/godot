@@ -42,7 +42,7 @@ class GeometryInstance3D;
 // camera enters another zone, geometry is shown if it touches a zone on that zone's list, and hidden if not.
 // In a doorway the lists of both zones count. Outside every zone, and in the editor, everything is shown.
 // While the viewer can see a Mirror3D, the list of the mirror's own zone counts too, for what it reflects.
-// The same goes for a WindowProbe3D while it takes its picture.
+// The same goes for a RoomProbe3D while it takes its picture.
 //
 // Only drawing is switched. Lights stay on, because light from a hidden room may still reach a visible one,
 // and `Node3D.visible` is not touched. Call `refresh()` after adding or moving geometry.

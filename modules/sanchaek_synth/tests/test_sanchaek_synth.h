@@ -157,6 +157,42 @@ TEST_CASE("[sanchaek][Synth] Mistakes have a line and a column, and the rest sti
 	CHECK(s.messages[1].column == 1);
 	CHECK(s.messages[2].text == "Unknown sign '?'");
 	CHECK(s.parts[0].notes.size() == 7);
+
+	struct Case {
+		const char *sheet;
+		int line, column;
+		const char *text;
+	};
+	const Case cases[] = {
+		{ "MML@\n$a={c\n  ?d} $a;", 3, 3, "Unknown sign '?'" }, // Inside a macro
+		{ "[Piano: gian=3]\nMML@ c;", 1, 9, "There is no option \"gian\"" },
+		{ "[Piano: pan]\nMML@ c;", 1, 9, "The option \"pan\" needs a value, such as pan=1" },
+		{ "\n [Tuba] MML@ c;", 2, 2, "There is no instrument \"tuba\"" },
+		{ "[X: gain=1 instrument=tuba] MML@ c;", 1, 12, "There is no instrument \"tuba\"" },
+		{ "[Piano:\n room=attic] MML@ c;", 2, 2, "There is no room \"attic\"" },
+		{ "[Piano: room=none] MML@ c\n @growl d @plain e;", 2, 2, "\"piano\" has no technique @growl" },
+	};
+	const Instrument piano = make_instrument("strike");
+	for (const Case &c : cases) {
+		const Renderer r(parse_mml(c.sheet), [&](const std::string &p_name) { return p_name == "piano" || p_name == "x" ? &piano : nullptr; }, 48000);
+		const Message *found = nullptr;
+		for (const Message &m : r.get_score().messages) {
+			found = m.text == c.text ? &m : found;
+		}
+		REQUIRE_MESSAGE(found, c.sheet);
+		CHECK_MESSAGE(found->line == c.line, c.sheet);
+		CHECK_MESSAGE(found->column == c.column, c.sheet);
+	}
+}
+
+TEST_CASE("[sanchaek][Synth] Loops in loops end, and say so") {
+	const Score s = parse_mml("MML@ [[[c]999]999]999, e;");
+	REQUIRE(s.messages.size() == 1);
+	CHECK(s.messages[0].text == "The part is too long. It ends here");
+	REQUIRE(s.parts.size() == 2);
+	CHECK(s.parts[0].notes.size() > 100000);
+	CHECK(s.parts[1].notes.size() == 1); // The other parts still play.
+	CHECK(parse_mml("MML@ [[[[]999]999]999]999;").messages.size() == 1);
 }
 
 TEST_CASE("[sanchaek][Synth] Broken sheets never crash") {

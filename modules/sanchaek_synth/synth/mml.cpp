@@ -77,22 +77,23 @@ void Curve::add(double p_at, float p_value, bool p_glide) {
 	points.push_back({ p_at, p_value, p_glide });
 }
 
-float Group::option(const char *p_name, float p_default) const {
+const GroupOption *Group::find_option(const char *p_name) const {
 	for (const GroupOption &o : options) {
 		if (o.name == p_name) {
-			return float(atof(o.value.c_str()));
+			return &o;
 		}
 	}
-	return p_default;
+	return nullptr;
+}
+
+float Group::option(const char *p_name, float p_default) const {
+	const GroupOption *o = find_option(p_name);
+	return o ? float(atof(o->value.c_str())) : p_default;
 }
 
 std::string Group::option_text(const char *p_name, const char *p_default) const {
-	for (const GroupOption &o : options) {
-		if (o.name == p_name) {
-			return o.value;
-		}
-	}
-	return p_default;
+	const GroupOption *o = find_option(p_name);
+	return o ? o->value : p_default;
 }
 
 double Score::seconds_at(double p_beat) const {
@@ -128,11 +129,17 @@ int Score::find_group(const char *p_label) const {
 
 namespace {
 
+// What a label may set. The engine reads loop and vary, the renderer the others.
+const char *const OPTIONS[] = { "instrument", "gain", "pan", "send", "room", "room_db", "meter", "loop", "vary" };
+
+// Loops in loops soon ask for billions of notes. Ten minutes of dense music need about a tenth of this.
+const int MOST_SIGNS = 500000;
+
 struct Reader {
 	const std::string &src;
 	Score &score;
-	std::map<std::string, std::string> macros;
-	double beats = 0; // Of the longest part
+	std::map<std::string, std::pair<size_t, size_t>> macros; // Where the music of each begins and ends in the sheet.
+	double longest = 0; // Beats in the longest part
 	double meter = 0; // Beats in a bar; 0 switches the bar check off.
 
 	struct State {
@@ -153,19 +160,20 @@ struct Reader {
 		};
 		std::vector<Shape> shapes; // Curves that the next note will carry.
 		int depth = 0;
+		int signs = 0; // Read so far, again in each pass of a loop.
+		bool too_long = false;
 	};
 
 	void message(const std::string &p_text, size_t p_at, const std::string &p_what) {
-		Message m;
-		m.text = p_what;
-		if (&p_text == &src) {
-			m.line = 1 + int(std::count(p_text.begin(), p_text.begin() + p_at, '\n'));
-			const size_t nl = p_at ? p_text.rfind('\n', p_at - 1) : std::string::npos;
-			m.column = int(p_at - (nl == std::string::npos ? 0 : nl + 1)) + 1;
-		}
 		if (score.messages.size() < 200) {
-			score.messages.push_back(m);
+			const Place at = place(p_text, p_at);
+			score.messages.push_back({ at.line, at.column, p_what });
 		}
+	}
+
+	static Place place(const std::string &p_text, size_t p_at) {
+		const size_t nl = p_at ? p_text.rfind('\n', p_at - 1) : std::string::npos;
+		return { 1 + int(std::count(p_text.begin(), p_text.begin() + p_at, '\n')), int(p_at - (nl == std::string::npos ? 0 : nl + 1)) + 1 };
 	}
 
 	static bool digit(char c) { return c >= '0' && c <= '9'; }
@@ -354,8 +362,16 @@ struct Reader {
 			s.depth--;
 			return;
 		}
+		s.signs++;
 		while (i < end) {
 			const size_t at = i;
+			if (++s.signs > MOST_SIGNS) {
+				if (!s.too_long) {
+					message(t, at, "The part is too long. It ends here");
+				}
+				s.too_long = true;
+				break;
+			}
 			const char c = lower(t[i]);
 			double v;
 			if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
@@ -518,11 +534,11 @@ struct Reader {
 						message(t, at, "Macro $" + name + " is missing its { }");
 						break;
 					}
-					macros[name] = t.substr(j + 1, z - j - 1);
+					macros[name] = { j + 1, z };
 					i = z + 1;
 				} else if (macros.count(name)) {
-					const std::string body = macros[name];
-					part(body, 0, body.size(), p, s);
+					const std::pair<size_t, size_t> body = macros[name];
+					part(t, body.first, body.second, p, s);
 				} else {
 					message(t, at, "There is no macro $" + name);
 				}
@@ -560,6 +576,7 @@ struct Reader {
 					s.technique = int(it - p.techniques.begin());
 					if (it == p.techniques.end()) {
 						p.techniques.push_back(tech);
+						p.technique_places.push_back(place(t, at));
 					}
 				}
 			} else {
@@ -606,6 +623,7 @@ struct Reader {
 				const std::string head = t.substr(i + 1, z - i - 1);
 				const size_t colon = head.find(':');
 				g.label = trim(head.substr(0, colon));
+				g.place = place(t, i);
 				size_t j = colon == std::string::npos ? head.size() : colon + 1;
 				while (j < head.size()) {
 					while (j < head.size() && (head[j] == ' ' || head[j] == '\n' || head[j] == '\t' || head[j] == '\r')) {
@@ -617,8 +635,13 @@ struct Reader {
 					}
 					const std::string kv = head.substr(a, j - a);
 					const size_t eq = kv.find('=');
+					if (!kv.empty() && std::find(std::begin(OPTIONS), std::end(OPTIONS), kv.substr(0, eq)) == std::end(OPTIONS)) {
+						message(t, i + 1 + a, "There is no option \"" + kv.substr(0, eq) + "\"");
+					} else if (!kv.empty() && eq == std::string::npos) {
+						message(t, i + 1 + a, "The option \"" + kv + "\" needs a value, such as " + kv + "=1");
+					}
 					if (eq != std::string::npos) {
-						g.options.push_back({ kv.substr(0, eq), kv.substr(eq + 1) });
+						g.options.push_back({ kv.substr(0, eq), kv.substr(eq + 1), place(t, i + 1 + a) });
 						if (kv.compare(0, eq, "meter") == 0) {
 							const double a_ = atof(kv.c_str() + eq + 1);
 							const size_t sl = kv.find('/', eq);
@@ -632,7 +655,9 @@ struct Reader {
 				i = z + 1;
 			} else if ((c == 'M' || c == 'm') && i + 3 < t.size() && t[i + 3] == '@') {
 				if (!labelled) {
-					score.groups.push_back({ "", {} });
+					Group g;
+					g.place = place(t, i);
+					score.groups.push_back(g);
 				}
 				const size_t z = std::min(t.find(';', i), t.size());
 				size_t a = i + 4;
@@ -645,7 +670,7 @@ struct Reader {
 					if (s.pending_and || !s.grace.empty()) {
 						message(t, b ? b - 1 : 0, "The part ends in the middle of a slur or a grace note");
 					}
-					beats = std::max(beats, s.beat);
+					longest = std::max(longest, s.beat);
 					score.parts.push_back(std::move(p));
 					a = b + 1;
 				}
@@ -681,7 +706,7 @@ Score parse_mml(const std::string &p_text) {
 		b.seconds = a.seconds + (b.glide && b.bpm != a.bpm && d > 0 ? 60.0 * d / (b.bpm - a.bpm) * std::log(b.bpm / a.bpm) : d * 60.0 / a.bpm);
 	}
 
-	score.written = score.seconds_at(reader.beats);
+	score.written = score.seconds_at(reader.longest);
 	for (Part &p : score.parts) {
 		for (size_t i = 0; i < p.notes.size(); i++) {
 			Note &n = p.notes[i];

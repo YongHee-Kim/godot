@@ -92,20 +92,28 @@ struct Note {
 	int technique = 0; // Index into Part::techniques.
 };
 
+struct Place {
+	int line = 0, column = 0; // From 1; 0 if there is none.
+};
+
 struct Part {
 	int group = 0;
 	std::vector<Note> notes;
 	Curve controls[CTL_MAX];
 	std::vector<std::string> techniques{ "" };
+	std::vector<Place> technique_places{ {} }; // Where each is first asked for.
 };
 
 struct GroupOption {
 	std::string name, value;
+	Place place;
 };
 
 struct Group {
 	std::string label;
 	std::vector<GroupOption> options;
+	Place place;
+	const GroupOption *find_option(const char *p_name) const;
 	float option(const char *p_name, float p_default) const;
 	std::string option_text(const char *p_name, const char *p_default) const;
 };

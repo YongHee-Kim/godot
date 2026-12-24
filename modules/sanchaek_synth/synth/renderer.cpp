@@ -1092,15 +1092,17 @@ Renderer::Renderer(Score p_score, const InstrumentFinder &p_find, float p_rate, 
 		}
 		frame = uint64_t(warm_up * rate) / BLOCK * BLOCK;
 	}
-	auto say = [&](const std::string &p_text) {
-		Message m;
-		m.text = p_text;
-		score.messages.push_back(m);
+	auto say = [&](const Place &p_place, const std::string &p_text) {
+		score.messages.push_back({ p_place.line, p_place.column, p_text });
 	};
 	std::string room_name = "hall";
+	Place room_place;
 	float room_db = 0;
 	for (const Group &g : score.groups) {
-		room_name = g.option_text("room", room_name.c_str());
+		if (const GroupOption *o = g.find_option("room")) {
+			room_name = o->value;
+			room_place = o->place;
+		}
 		room_db += g.option("room_db", 0);
 	}
 	for (size_t i = 0; i < score.groups.size(); i++) {
@@ -1118,13 +1120,14 @@ Renderer::Renderer(Score p_score, const InstrumentFinder &p_find, float p_rate, 
 		std::transform(name.begin(), name.end(), name.begin(), [](char c) { return c >= 'A' && c <= 'Z' ? char(c + 32) : (c == ' ' ? '_' : c); });
 		const Instrument *instrument = p_find(name.empty() ? "piano" : name);
 		if (!instrument) {
-			say("There is no instrument \"" + name + "\"");
+			const GroupOption *o = g.find_option("instrument");
+			say(o ? o->place : g.place, "There is no instrument \"" + name + "\"");
 			continue;
 		}
 		for (const Part &p : parts) {
-			for (const std::string &t : p.techniques) {
-				if (!t.empty() && !instrument->techniques.count(t)) {
-					say("\"" + name + "\" has no technique @" + t);
+			for (size_t k = 0; k < p.techniques.size(); k++) {
+				if (!p.techniques[k].empty() && !instrument->techniques.count(p.techniques[k])) {
+					say(p.technique_places[k], "\"" + name + "\" has no technique @" + p.techniques[k]);
 				}
 			}
 		}
@@ -1147,7 +1150,7 @@ Renderer::Renderer(Score p_score, const InstrumentFinder &p_find, float p_rate, 
 	if (room_name != "none") {
 		const Instrument *r = p_find("room_" + room_name);
 		if (!r || r->family != "room") {
-			say("There is no room \"" + room_name + "\"");
+			say(room_place, "There is no room \"" + room_name + "\"");
 		} else {
 			room = std::make_unique<Room>();
 			room->setup(r->params<RoomParams>(), rate);

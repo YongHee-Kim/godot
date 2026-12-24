@@ -1181,7 +1181,10 @@ void ReviewHarness::_wait_for_play_command() {
 	uint64_t since = OS::get_singleton()->get_ticks_msec();
 	while (true) {
 		const String path = options.out_path.path_join("in").path_join(vformat("%06d.json", play_command + 1));
-		if (!FileAccess::exists(path)) {
+		// Windows may refuse to open a file that has only just got its name. Then it is not there yet.
+		Error read_error = ERR_FILE_NOT_FOUND;
+		const String text = FileAccess::exists(path) ? FileAccess::get_file_as_string(path, &read_error) : String();
+		if (read_error != OK) {
 			if (double(OS::get_singleton()->get_ticks_msec() - since) / 1000.0 >= options.idle_seconds) {
 				_finish_ok(vformat("closed after %s s without a command", String::num(options.idle_seconds)));
 				return;
@@ -1192,7 +1195,7 @@ void ReviewHarness::_wait_for_play_command() {
 
 		play_command++;
 		play_images.clear();
-		const Variant parsed = JSON::parse_string(FileAccess::get_file_as_string(path));
+		const Variant parsed = JSON::parse_string(text);
 		const Dictionary command = parsed.get_type() == Variant::DICTIONARY ? Dictionary(parsed) : Dictionary();
 		if (command.has("quit")) {
 			if (_answer_play_command(String())) {

@@ -30,20 +30,31 @@
 
 #include "review_camera_3d.h"
 
+#include "space_collision.h"
+
 #include "core/config/engine.h"
 #include "core/input/input.h"
 #include "core/input/input_event.h"
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
 #include "scene/3d/path_3d.h"
+#include "scene/3d/physics/character_body_3d.h"
+#include "scene/3d/physics/collision_shape_3d.h"
+#include "scene/main/scene_tree.h"
 #include "scene/main/viewport.h"
+#include "scene/main/window.h"
+#include "scene/resources/3d/capsule_shape_3d.h"
+#include "scene/resources/3d/world_3d.h"
 #include "scene/resources/curve.h"
+#include "servers/physics_3d/physics_server_3d.h"
 
 namespace {
 
 constexpr double MIN_FLY_SPEED = 0.05;
 constexpr double MAX_FLY_SPEED = 50.0;
 constexpr double WHEEL_SPEED_STEP = 1.25;
+constexpr double GRAVITY = 9.8;
+constexpr double FLOOR_SEARCH = 20.0; // How far below the eyes a floor may be to start walking on it.
 
 Basis _level_basis_facing(const Vector3 &p_forward) {
 	Vector3 forward = p_forward;
@@ -136,6 +147,49 @@ void ReviewCamera3D::set_free_fly_enabled(bool p_enabled) {
 
 bool ReviewCamera3D::is_free_fly_enabled() const {
 	return free_fly_enabled;
+}
+
+void ReviewCamera3D::set_move_mode(MoveMode p_mode) {
+	move_mode = p_mode;
+	standing = false;
+}
+
+ReviewCamera3D::MoveMode ReviewCamera3D::get_move_mode() const {
+	return move_mode;
+}
+
+void ReviewCamera3D::set_walk_speed(double p_metres_per_second) {
+	walk_speed = MAX(p_metres_per_second, 0.0);
+}
+
+double ReviewCamera3D::get_walk_speed() const {
+	return walk_speed;
+}
+
+void ReviewCamera3D::set_sprint_speed(double p_metres_per_second) {
+	sprint_speed = MAX(p_metres_per_second, 0.0);
+}
+
+double ReviewCamera3D::get_sprint_speed() const {
+	return sprint_speed;
+}
+
+void ReviewCamera3D::set_eye_height(double p_metres) {
+	eye_height = MAX(p_metres, MIN_EYE_HEIGHT);
+	standing = false;
+}
+
+double ReviewCamera3D::get_eye_height() const {
+	return eye_height;
+}
+
+void ReviewCamera3D::set_collide_with_props(bool p_enabled) {
+	collide_with_props = p_enabled;
+	standing = false;
+}
+
+bool ReviewCamera3D::is_colliding_with_props() const {
+	return collide_with_props;
 }
 
 void ReviewCamera3D::set_fly_speed(double p_metres_per_second) {
@@ -332,6 +386,88 @@ void ReviewCamera3D::fly(const Vector3 &p_local_direction, double p_delta, bool 
 	}
 }
 
+// --- Walking ---------------------------------------------------------------------------------
+
+bool ReviewCamera3D::is_walking() {
+	if (move_mode == MOVE_AUTO && found_architecture < 0 && is_inside_tree()) {
+		found_architecture = SpaceCollision::has_architecture(get_tree()->get_root());
+	}
+	return move_mode == MOVE_WALK || (move_mode == MOVE_AUTO && found_architecture > 0);
+}
+
+void ReviewCamera3D::_make_collision() {
+	if (collision == nullptr) {
+		collision = memnew(Node); // Not a Node3D, so that nothing in it moves with the camera.
+		collision->set_name("Collision");
+		add_child(collision, false, INTERNAL_MODE_BACK);
+		SpaceCollision::add_bodies(get_tree()->get_root(), SpaceCollision::KIND_WORLD, collision);
+
+		body_shape.instantiate();
+		body_shape->set_radius(BODY_RADIUS);
+		body_collision = memnew(CollisionShape3D);
+		body_collision->set_shape(body_shape);
+		body = memnew(CharacterBody3D);
+		body->add_child(body_collision);
+		body->set_collision_layer(0);
+		collision->add_child(body);
+	}
+	if (collide_with_props && !has_prop_bodies) {
+		SpaceCollision::add_bodies(get_tree()->get_root(), SpaceCollision::KIND_PROP, collision);
+		has_prop_bodies = true;
+	}
+	body->set_collision_mask(SpaceCollision::LAYER_WORLD | (collide_with_props ? SpaceCollision::LAYER_PROPS : 0));
+}
+
+void ReviewCamera3D::_set_current_eye_height(double p_height) {
+	current_eye_height = p_height;
+	body_shape->set_height(p_height + HEAD_ROOM);
+	body_collision->set_position(Vector3(0, (p_height + HEAD_ROOM) / 2.0, 0));
+}
+
+// Puts the body on the floor below the camera, and the camera at eye height. False if there is no floor.
+bool ReviewCamera3D::_stand() {
+	_make_collision();
+	const Vector3 eye = get_global_position();
+	PS3DT::RayParameters ray;
+	ray.from = eye;
+	ray.to = eye - Vector3(0, FLOOR_SEARCH, 0);
+	ray.collision_mask = SpaceCollision::LAYER_WORLD;
+	PS3DT::RayResult floor;
+	if (!get_world_3d()->get_direct_space_state()->intersect_ray(ray, floor)) {
+		return false;
+	}
+	_set_current_eye_height(eye_height);
+	body->set_global_position(floor.position + Vector3(0, body->get_safe_margin(), 0));
+	body->set_velocity(Vector3());
+	body->apply_floor_snap();
+	walked_to = body->get_global_position() + Vector3(0, current_eye_height, 0);
+	set_global_position(walked_to);
+	standing = true;
+	return true;
+}
+
+void ReviewCamera3D::_process_walk(const Vector3 &p_direction, double p_delta, bool p_sprint) {
+	if (p_direction.y != 0.0) {
+		const double height = MAX(current_eye_height + p_direction.y * walk_speed * p_delta, MIN_EYE_HEIGHT);
+		const Vector3 change(0, height - current_eye_height, 0);
+		if (change.y < 0.0 || !body->test_move(body->get_global_transform(), change)) {
+			_set_current_eye_height(height);
+		}
+	}
+
+	// The camera's right is always level. Looking up or down doesn't change the way or the speed.
+	const Vector3 right = get_global_basis().get_column(0).normalized();
+	const Vector3 back = right.cross(Vector3(0, 1, 0));
+	const Vector3 way = (right * p_direction.x + back * p_direction.z).limit_length(1.0);
+	Vector3 velocity = way * (p_sprint ? sprint_speed : walk_speed);
+	velocity.y = body->is_on_floor() ? 0.0 : body->get_velocity().y - GRAVITY * p_delta;
+	body->set_velocity(velocity);
+	body->move_and_slide();
+
+	walked_to = body->get_global_position() + Vector3(0, current_eye_height, 0);
+	set_global_position(walked_to);
+}
+
 void ReviewCamera3D::look(const Vector2 &p_mouse_relative) {
 	const double max_pitch = Math::deg_to_rad(MAX_PITCH_DEGREES);
 	yaw -= Math::deg_to_rad(double(p_mouse_relative.x) * mouse_sensitivity);
@@ -393,10 +529,19 @@ void ReviewCamera3D::_process_free_fly(double p_delta) {
 	if (input->is_physical_key_pressed(Key::Q)) {
 		direction.y -= 1.0;
 	}
-	if (direction == Vector3()) {
+	const bool fast = input->is_physical_key_pressed(Key::SHIFT);
+	if (standing && !get_global_position().is_equal_approx(walked_to)) {
+		standing = false; // The ride along the path, or something else, has moved the camera.
+	}
+	const bool falling = standing && !body->is_on_floor();
+	if (direction == Vector3() && !falling) {
 		return;
 	}
-	fly(direction, p_delta, input->is_physical_key_pressed(Key::SHIFT));
+	if (is_walking() && (standing || _stand())) {
+		_process_walk(direction, p_delta, fast);
+	} else {
+		fly(direction, p_delta, fast);
+	}
 }
 
 void ReviewCamera3D::unhandled_input(const Ref<InputEvent> &p_event) {
@@ -416,6 +561,18 @@ void ReviewCamera3D::unhandled_input(const Ref<InputEvent> &p_event) {
 	}
 
 	if (playing) {
+		return;
+	}
+
+	if (key.is_valid() && key->is_pressed() && !key->is_echo() && key->get_physical_keycode() == Key::F) {
+		if (is_walking()) {
+			set_move_mode(MOVE_FLY);
+		} else if (_stand()) {
+			move_mode = MOVE_WALK;
+		} else {
+			print_line("ReviewCamera3D: there is no floor below the camera, so it keeps flying.");
+		}
+		get_viewport()->set_input_as_handled();
 		return;
 	}
 
@@ -465,6 +622,7 @@ void ReviewCamera3D::_notification(int p_what) {
 		} break;
 		case NOTIFICATION_EXIT_TREE: {
 			_set_looking(false);
+			standing = false;
 		} break;
 	}
 }
@@ -497,6 +655,17 @@ void ReviewCamera3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("has_loop"), &ReviewCamera3D::has_loop);
 	ClassDB::bind_method(D_METHOD("set_free_fly_enabled", "enabled"), &ReviewCamera3D::set_free_fly_enabled);
 	ClassDB::bind_method(D_METHOD("is_free_fly_enabled"), &ReviewCamera3D::is_free_fly_enabled);
+	ClassDB::bind_method(D_METHOD("set_move_mode", "mode"), &ReviewCamera3D::set_move_mode);
+	ClassDB::bind_method(D_METHOD("get_move_mode"), &ReviewCamera3D::get_move_mode);
+	ClassDB::bind_method(D_METHOD("set_walk_speed", "metres_per_second"), &ReviewCamera3D::set_walk_speed);
+	ClassDB::bind_method(D_METHOD("get_walk_speed"), &ReviewCamera3D::get_walk_speed);
+	ClassDB::bind_method(D_METHOD("set_sprint_speed", "metres_per_second"), &ReviewCamera3D::set_sprint_speed);
+	ClassDB::bind_method(D_METHOD("get_sprint_speed"), &ReviewCamera3D::get_sprint_speed);
+	ClassDB::bind_method(D_METHOD("set_eye_height", "metres"), &ReviewCamera3D::set_eye_height);
+	ClassDB::bind_method(D_METHOD("get_eye_height"), &ReviewCamera3D::get_eye_height);
+	ClassDB::bind_method(D_METHOD("set_collide_with_props", "enabled"), &ReviewCamera3D::set_collide_with_props);
+	ClassDB::bind_method(D_METHOD("is_colliding_with_props"), &ReviewCamera3D::is_colliding_with_props);
+	ClassDB::bind_method(D_METHOD("is_walking"), &ReviewCamera3D::is_walking);
 	ClassDB::bind_method(D_METHOD("set_fly_speed", "metres_per_second"), &ReviewCamera3D::set_fly_speed);
 	ClassDB::bind_method(D_METHOD("get_fly_speed"), &ReviewCamera3D::get_fly_speed);
 	ClassDB::bind_method(D_METHOD("set_fast_multiplier", "multiplier"), &ReviewCamera3D::set_fast_multiplier);
@@ -527,8 +696,13 @@ void ReviewCamera3D::_bind_methods() {
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "playback_speed", PROPERTY_HINT_RANGE, "0,20,0.01,or_greater,suffix:m/s"), "set_playback_speed", "get_playback_speed");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "loop"), "set_loop", "has_loop");
 
-	ADD_GROUP("Free Fly", "");
+	ADD_GROUP("Free Movement", "");
 	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "free_fly_enabled"), "set_free_fly_enabled", "is_free_fly_enabled");
+	ADD_PROPERTY(PropertyInfo(Variant::INT, "move_mode", PROPERTY_HINT_ENUM, "Auto,Walk,Fly"), "set_move_mode", "get_move_mode");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "walk_speed", PROPERTY_HINT_RANGE, "0,20,0.01,suffix:m/s"), "set_walk_speed", "get_walk_speed");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "sprint_speed", PROPERTY_HINT_RANGE, "0,20,0.01,suffix:m/s"), "set_sprint_speed", "get_sprint_speed");
+	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "eye_height", PROPERTY_HINT_RANGE, "0.4,3,0.01,suffix:m"), "set_eye_height", "get_eye_height");
+	ADD_PROPERTY(PropertyInfo(Variant::BOOL, "collide_with_props"), "set_collide_with_props", "is_colliding_with_props");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "fly_speed", PROPERTY_HINT_RANGE, "0.05,50,0.01,suffix:m/s"), "set_fly_speed", "get_fly_speed");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "fast_multiplier", PROPERTY_HINT_RANGE, "1,20,0.1"), "set_fast_multiplier", "get_fast_multiplier");
 	ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "mouse_sensitivity", PROPERTY_HINT_RANGE, "0,2,0.001,suffix:°/px"), "set_mouse_sensitivity", "get_mouse_sensitivity");
@@ -538,4 +712,8 @@ void ReviewCamera3D::_bind_methods() {
 
 	BIND_ENUM_CONSTANT(LOOK_PATH_TANGENT);
 	BIND_ENUM_CONSTANT(LOOK_AT_TARGET);
+
+	BIND_ENUM_CONSTANT(MOVE_AUTO);
+	BIND_ENUM_CONSTANT(MOVE_WALK);
+	BIND_ENUM_CONSTANT(MOVE_FLY);
 }

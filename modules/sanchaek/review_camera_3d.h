@@ -32,18 +32,26 @@
 
 #include "scene/3d/camera_3d.h"
 
+class CapsuleShape3D;
+class CharacterBody3D;
+class CollisionShape3D;
 class InputEvent;
 class Path3D;
 
-// SanChaek review camera (G01-F01-T04).
+// SanChaek review camera (G01-F01-T04), which is also the player for now (G01-F01-T10).
 //
-// Two ways to move:
+// Three ways to move:
 // - Path playback: deterministic travel along `review_path` (a Path3D). The pose at time `t`
 //   depends only on `t` (`sample_transform`), so Movie Maker runs at a fixed FPS give the same
 //   frames every time, and perf runs follow the same route.
-// - Free fly (when not playing and this is the current camera, never in the editor):
-//   hold the right mouse button to look, WASD to move, Q/E down/up, Shift to go faster,
-//   mouse wheel to change speed, P to start/stop path playback.
+// - Walking (when not playing and this is the current camera, never in the editor): hold the right
+//   mouse button to look, WASD to walk, Shift to sprint, Q/E to lower/raise the eyes. Walls, floors
+//   and ceilings are solid (SpaceCollision); props are only with `collide_with_props`.
+// - Flying, through everything: the same keys, with Q/E for down/up, Shift to go faster and the
+//   mouse wheel to change speed.
+// F switches between walking and flying, and P starts/stops path playback. By default the camera walks
+// in spaces (scenes with architecture) and flies elsewhere. Collision is made when the first step is
+// taken, so captures, movies and perf runs never have any.
 class ReviewCamera3D : public Camera3D {
 	GDCLASS(ReviewCamera3D, Camera3D);
 
@@ -53,7 +61,16 @@ public:
 		LOOK_AT_TARGET,
 	};
 
+	enum MoveMode {
+		MOVE_AUTO, // Walk where there is architecture, fly elsewhere.
+		MOVE_WALK,
+		MOVE_FLY,
+	};
+
 	static constexpr double MAX_PITCH_DEGREES = 89.0;
+	static constexpr double BODY_RADIUS = 0.25; // Metres; fits through the narrowest door, 0.8 m.
+	static constexpr double HEAD_ROOM = 0.12; // From the eyes to the top of the body.
+	static constexpr double MIN_EYE_HEIGHT = 0.4;
 
 private:
 	NodePath review_path;
@@ -64,7 +81,12 @@ private:
 	double playback_speed = 0.5; // Metres per second, used when playback_duration <= 0.
 	bool loop = true;
 
-	bool free_fly_enabled = true;
+	bool free_fly_enabled = true; // Off: neither flies nor walks.
+	MoveMode move_mode = MOVE_AUTO;
+	double walk_speed = 1.5; // Metres per second.
+	double sprint_speed = 4.5;
+	double eye_height = 1.6; // Metres above the floor.
+	bool collide_with_props = false;
 	double fly_speed = 1.5; // Metres per second.
 	double fast_multiplier = 4.0;
 	double mouse_sensitivity = 0.15; // Degrees per mouse pixel.
@@ -75,6 +97,21 @@ private:
 	bool looking = false;
 	double yaw = 0.0; // Radians, around +Y.
 	double pitch = 0.0; // Radians, around local +X.
+
+	Node *collision = nullptr; // Holds the walking body and the bodies made for the scene.
+	CharacterBody3D *body = nullptr; // Its origin is at the feet.
+	CollisionShape3D *body_collision = nullptr;
+	Ref<CapsuleShape3D> body_shape;
+	bool has_prop_bodies = false;
+	int found_architecture = -1; // -1: not looked for yet.
+	bool standing = false; // The body is where the camera is.
+	double current_eye_height = 1.6;
+	Vector3 walked_to; // The camera's position after the last step, to notice when something else moves it.
+
+	void _make_collision();
+	void _set_current_eye_height(double p_height);
+	bool _stand();
+	void _process_walk(const Vector3 &p_direction, double p_delta, bool p_sprint);
 
 	void _sync_fly_angles_from_transform();
 	void _process_playback(double p_delta);
@@ -112,6 +149,24 @@ public:
 
 	void set_free_fly_enabled(bool p_enabled);
 	bool is_free_fly_enabled() const;
+
+	void set_move_mode(MoveMode p_mode);
+	MoveMode get_move_mode() const;
+
+	void set_walk_speed(double p_metres_per_second);
+	double get_walk_speed() const;
+
+	void set_sprint_speed(double p_metres_per_second);
+	double get_sprint_speed() const;
+
+	void set_eye_height(double p_metres);
+	double get_eye_height() const;
+
+	void set_collide_with_props(bool p_enabled);
+	bool is_colliding_with_props() const;
+
+	// Whether the keys make the camera walk, not fly.
+	bool is_walking();
 
 	void set_fly_speed(double p_metres_per_second);
 	double get_fly_speed() const;
@@ -156,3 +211,4 @@ public:
 };
 
 VARIANT_ENUM_CAST(ReviewCamera3D::LookMode);
+VARIANT_ENUM_CAST(ReviewCamera3D::MoveMode);

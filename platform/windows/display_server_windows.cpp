@@ -266,6 +266,27 @@ Vector2i DisplayServerWindows::_get_screen_expand_offset(int p_screen) const {
 	}
 }
 
+// The mouse cursor belongs to all desktops together, so a hidden game would lock up or move the user's (`--offscreen`).
+// Change it only through these functions.
+
+static void _clip_cursor(const RECT *p_rect) {
+	if (!OffscreenWindows::is_active()) {
+		ClipCursor(p_rect);
+	}
+}
+
+static void _set_cursor_position(int p_x, int p_y) {
+	if (!OffscreenWindows::is_active()) {
+		SetCursorPos(p_x, p_y);
+	}
+}
+
+static void _set_mouse_trails(int p_count) {
+	if (!OffscreenWindows::is_active()) {
+		SystemParametersInfoA(SPI_SETMOUSETRAILS, p_count, nullptr, 0);
+	}
+}
+
 void DisplayServerWindows::_set_mouse_mode_impl(DisplayServerEnums::MouseMode p_mode) {
 	if (p_mode == DisplayServerEnums::MOUSE_MODE_HIDDEN || p_mode == DisplayServerEnums::MOUSE_MODE_CAPTURED || p_mode == DisplayServerEnums::MOUSE_MODE_CONFINED_HIDDEN) {
 		// Hide cursor before moving.
@@ -293,12 +314,12 @@ void DisplayServerWindows::_set_mouse_mode_impl(DisplayServerEnums::MouseMode p_
 		clipRect.bottom -= off.y;
 		ClientToScreen(wd.hWnd, (POINT *)&clipRect.left);
 		ClientToScreen(wd.hWnd, (POINT *)&clipRect.right);
-		ClipCursor(&clipRect);
+		_clip_cursor(&clipRect);
 		if (p_mode == DisplayServerEnums::MOUSE_MODE_CAPTURED) {
 			center = window_get_size() / 2;
 			POINT pos = { (int)center.x, (int)center.y };
 			ClientToScreen(wd.hWnd, &pos);
-			SetCursorPos(pos.x, pos.y);
+			_set_cursor_position(pos.x, pos.y);
 			SetCapture(wd.hWnd);
 
 			_register_raw_input_devices(window_id);
@@ -315,7 +336,7 @@ void DisplayServerWindows::_set_mouse_mode_impl(DisplayServerEnums::MouseMode p_
 		if (!_has_moving_window()) {
 			ReleaseCapture();
 		}
-		ClipCursor(nullptr);
+		_clip_cursor(nullptr);
 
 		_register_raw_input_devices(DisplayServerEnums::INVALID_WINDOW_ID);
 	}
@@ -1100,7 +1121,10 @@ void DisplayServerWindows::warp_mouse(const Point2i &p_position) {
 		p.y = p_position.y;
 		ClientToScreen(windows[window_id].hWnd, &p);
 
-		SetCursorPos(p.x, p.y);
+		_set_cursor_position(p.x, p.y);
+		if (OffscreenWindows::is_active()) { // Windows won't report a movement, because the real mouse stays where it is.
+			Input::get_singleton()->set_mouse_position(p_position);
+		}
 	}
 }
 
@@ -2558,6 +2582,9 @@ Point2i DisplayServerWindows::window_get_position_with_decorations(DisplayServer
 
 void DisplayServerWindows::_update_real_mouse_position(DisplayServerEnums::WindowID p_window) {
 	ERR_FAIL_COND(!windows.has(p_window));
+	if (OffscreenWindows::is_active()) { // Where the user points is no concern of a hidden game.
+		return;
+	}
 
 	POINT mouse_pos;
 	if (GetCursorPos(&mouse_pos) && ScreenToClient(windows[p_window].hWnd, &mouse_pos)) {
@@ -2969,7 +2996,7 @@ void DisplayServerWindows::window_set_mode(DisplayServerEnums::WindowMode p_mode
 		MoveWindow(wd.hWnd, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, TRUE);
 
 		if (restore_mouse_trails > 1) {
-			SystemParametersInfoA(SPI_SETMOUSETRAILS, restore_mouse_trails, nullptr, 0);
+			_set_mouse_trails(restore_mouse_trails);
 			restore_mouse_trails = 0;
 		}
 	}
@@ -3063,7 +3090,7 @@ void DisplayServerWindows::window_set_mode(DisplayServerEnums::WindowMode p_mode
 		// Save number of trails so we can restore when exiting, then turn off mouse trails
 		SystemParametersInfoA(SPI_GETMOUSETRAILS, 0, &restore_mouse_trails, 0);
 		if (restore_mouse_trails > 1) {
-			SystemParametersInfoA(SPI_SETMOUSETRAILS, 0, nullptr, 0);
+			_set_mouse_trails(0);
 		}
 	}
 	_update_window_mouse_passthrough(p_window);
@@ -4421,6 +4448,9 @@ Key DisplayServerWindows::keyboard_get_label_from_physical(Key p_keycode) const 
 }
 
 void DisplayServerWindows::show_emoji_and_symbol_picker() const {
+	if (OffscreenWindows::is_active()) { // It would open for the user, or press their keys.
+		return;
+	}
 	if (!WinRTUtils::try_show_onecore_emoji_picker()) {
 		// Send Win + Period shortcut.
 
@@ -4580,7 +4610,7 @@ void DisplayServerWindows::_process_raw_mouse_motion(const Vector2 &p_relative, 
 	// Centering just so it works as before.
 	POINT pos = { (int)c.x, (int)c.y };
 	ClientToScreen(windows[p_window_id].hWnd, &pos);
-	SetCursorPos(pos.x, pos.y);
+	_set_cursor_position(pos.x, pos.y);
 
 	mm->set_position(c);
 	mm->set_global_position(c);
@@ -6274,7 +6304,7 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 						center = ncenter;
 						POINT pos = { (int)c.x, (int)c.y };
 						ClientToScreen(windows[window_id].hWnd, &pos);
-						SetCursorPos(pos.x, pos.y);
+						_set_cursor_position(pos.x, pos.y);
 					}
 
 					mm->set_velocity(Input::get_singleton()->get_last_mouse_velocity());
@@ -6557,7 +6587,7 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 				center = ncenter;
 				POINT pos = { (int)c.x, (int)c.y };
 				ClientToScreen(hWnd, &pos);
-				SetCursorPos(pos.x, pos.y);
+				_set_cursor_position(pos.x, pos.y);
 			}
 
 			mm->set_velocity(Input::get_singleton()->get_last_mouse_velocity());
@@ -6684,7 +6714,7 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 				center = ncenter;
 				POINT pos = { (int)c.x, (int)c.y };
 				ClientToScreen(windows[window_id].hWnd, &pos);
-				SetCursorPos(pos.x, pos.y);
+				_set_cursor_position(pos.x, pos.y);
 			}
 
 			mm->set_velocity(Input::get_singleton()->get_last_mouse_velocity());
@@ -7059,7 +7089,7 @@ LRESULT DisplayServerWindows::WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARA
 					crect.bottom -= off.y;
 					ClientToScreen(window.hWnd, (POINT *)&crect.left);
 					ClientToScreen(window.hWnd, (POINT *)&crect.right);
-					ClipCursor(&crect);
+					_clip_cursor(&crect);
 				}
 
 				if (!window.minimized && window.was_fullscreen_pre_min) {
@@ -8895,7 +8925,7 @@ DisplayServerWindows::~DisplayServerWindows() {
 #endif
 
 	if (restore_mouse_trails > 1) {
-		SystemParametersInfoA(SPI_SETMOUSETRAILS, restore_mouse_trails, nullptr, 0);
+		_set_mouse_trails(restore_mouse_trails);
 	}
 #ifdef GLES3_ENABLED
 #ifdef ANGLE_ENABLED

@@ -163,9 +163,11 @@ void RoomProbe3D::_update(double p_delta) {
 	_set_metal_share(metal ? MIN(METAL_SHARE * options.metal_strength, 1.0f) : 0.0f);
 	const uint32_t show_to = (windows ? WindowGlass3D::LAYER : 0) | (metal ? METAL_LAYER : 0);
 	if (show_to != shown_to) {
-		RenderingServer::get_singleton()->instance_set_visible(get_instance(), show_to != 0 && is_visible_in_tree());
+		// The renderer looks up which objects receive a probe only when the probe appears, so hide it first.
+		RenderingServer::get_singleton()->instance_set_visible(get_instance(), false);
 		if (show_to != 0) {
 			set_reflection_mask(show_to);
+			RenderingServer::get_singleton()->instance_set_visible(get_instance(), is_visible_in_tree());
 		}
 		started = false;
 		shown_to = show_to;

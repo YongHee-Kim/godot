@@ -399,7 +399,7 @@ double Mirror3D::get_render_time_gpu() const {
 
 void Mirror3D::collect(Node *p_scene, LocalVector<Mirror3D *> &r_mirrors) {
 	Mirror3D *mirror = Object::cast_to<Mirror3D>(p_scene);
-	if (mirror != nullptr) {
+	if (mirror != nullptr && mirror->is_visible_in_tree()) {
 		r_mirrors.push_back(mirror);
 	}
 	for (int i = 0; i < p_scene->get_child_count(); i++) {

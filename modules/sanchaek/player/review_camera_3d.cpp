@@ -415,7 +415,7 @@ bool ReviewCamera3D::is_walking() {
 	return move_mode == MOVE_WALK || (move_mode == MOVE_AUTO && found_architecture > 0);
 }
 
-void ReviewCamera3D::_make_collision() {
+void ReviewCamera3D::make_collision() {
 	if (collision == nullptr) {
 		collision = memnew(Node); // Not a Node3D, so that nothing in it moves with the camera.
 		collision->set_name("Collision");
@@ -446,7 +446,7 @@ void ReviewCamera3D::_set_current_eye_height(double p_height) {
 
 // Puts the body on the floor below the camera, and the camera at eye height. False if there is no floor.
 bool ReviewCamera3D::_stand() {
-	_make_collision();
+	make_collision();
 	const Vector3 eye = get_global_position();
 	PS3DT::RayParameters ray;
 	ray.from = eye;

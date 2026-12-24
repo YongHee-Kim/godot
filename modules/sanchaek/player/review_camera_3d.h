@@ -109,7 +109,6 @@ private:
 	double current_eye_height = 1.6;
 	Vector3 walked_to; // The camera's position after the last step, to notice when something else moves it.
 
-	void _make_collision();
 	void _set_current_eye_height(double p_height);
 	bool _stand();
 	void _process_walk(const Vector3 &p_direction, double p_delta, bool p_sprint);
@@ -166,6 +165,8 @@ public:
 	void set_collide_with_props(bool p_enabled);
 	bool is_colliding_with_props() const;
 
+	// Makes the world solid, if no step has been taken yet.
+	void make_collision();
 	// Whether the keys make the camera walk, not fly.
 	bool is_walking();
 

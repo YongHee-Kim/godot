@@ -117,6 +117,7 @@ public:
 	double get_render_time_cpu() const;
 	double get_render_time_gpu() const;
 
+	// All that aren't hidden in the scene.
 	static void collect(Node *p_scene, LocalVector<Mirror3D *> &r_mirrors);
 
 	PackedStringArray get_configuration_warnings() const override;

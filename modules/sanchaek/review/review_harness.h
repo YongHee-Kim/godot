@@ -197,6 +197,8 @@ private:
 	int play_command = 0; // The last one read.
 	double play_seconds = 0.0; // Game time spent on commands.
 	Array play_images; // Saved for the current command.
+	uint64_t play_frame_start_usec = 0;
+	uint64_t play_longest_frame_usec = 0; // In real time, during the current command. Saving a picture counts.
 
 	void _fail(ExitCode p_code, const String &p_message);
 	void _finish_ok(const String &p_message);

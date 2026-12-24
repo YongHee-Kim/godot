@@ -31,6 +31,7 @@
 #include "review_harness.h"
 
 #include "../app/sanchaek_config.h"
+#include "../homes/home_doors_3d.h"
 #include "../player/review_camera_3d.h"
 #include "../rendering/mirror_3d.h"
 #include "../rendering/zone_visibility_3d.h"
@@ -722,6 +723,10 @@ bool ReviewHarness::_setup() {
 			return false;
 		}
 	}
+	if (options.mode == ReviewHarnessOptions::MODE_CAPTURE || options.mode == ReviewHarnessOptions::MODE_MOVIE) {
+		HomeDoors3D::freeze_all(scene);
+	}
+	HomeDoors3D::set_waits_for_homes(options.mode == ReviewHarnessOptions::MODE_PLAY);
 	mirrors.clear();
 	Mirror3D::collect(scene, mirrors);
 
@@ -1155,6 +1160,9 @@ void ReviewHarness::_play_frame() {
 	if (play_running) {
 		const double delta = get_process_delta_time();
 		play_seconds += delta;
+		const uint64_t now = OS::get_singleton()->get_ticks_usec();
+		play_longest_frame_usec = MAX(play_longest_frame_usec, now - play_frame_start_usec);
+		play_frame_start_usec = now;
 		Input *input = Input::get_singleton();
 		Vector<Ref<InputEvent>> events;
 		String shot;
@@ -1208,6 +1216,8 @@ void ReviewHarness::_wait_for_play_command() {
 		if (PlayStep::parse_all(command.get("steps", Variant()), steps, error) == OK) {
 			play_runner.start(steps);
 			play_running = true;
+			play_longest_frame_usec = 0;
+			play_frame_start_usec = OS::get_singleton()->get_ticks_usec();
 			return;
 		}
 		if (!_answer_play_command(error)) {
@@ -1240,6 +1250,12 @@ bool ReviewHarness::_answer_play_command(const String &p_error) {
 	answer["error"] = p_error;
 	answer["images"] = play_images.duplicate();
 	answer["seconds"] = play_seconds;
+	answer["longest_frame_ms"] = play_longest_frame_usec / 1000.0;
+	Dictionary doors;
+	HomeDoors3D::collect_status(get_tree()->get_root(), doors);
+	if (!doors.is_empty()) {
+		answer["doors"] = doors;
+	}
 	answer["mouse"] = Array{ double(play_runner.get_mouse_position().x), double(play_runner.get_mouse_position().y) };
 	const Camera3D *camera = get_tree()->get_root()->get_camera_3d();
 	if (camera != nullptr) {

@@ -32,6 +32,7 @@
 
 #include "app/sanchaek_config.h"
 #include "app/sanchaek_scene_tree.h"
+#include "homes/home_doors_3d.h"
 #include "player/review_camera_3d.h"
 #include "rendering/mirror_3d.h"
 #include "rendering/room_probe_3d.h"
@@ -62,6 +63,7 @@ void initialize_sanchaek_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(SanChaekConfig);
 	GDREGISTER_CLASS(ReviewCamera3D);
 	GDREGISTER_CLASS(SanChaekSceneTree);
+	GDREGISTER_CLASS(HomeDoors3D);
 	GDREGISTER_CLASS(ZoneVisibility3D);
 	GDREGISTER_CLASS(Mirror3D);
 	GDREGISTER_CLASS(WindowGlass3D);

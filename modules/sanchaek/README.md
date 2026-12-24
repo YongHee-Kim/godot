@@ -6,6 +6,7 @@ It holds the game's own C++ code. The other module of ours is [`sanchaek_synth`]
 | Folder | What it is | Classes |
 |---|---|---|
 | `player/` | **The game:** moving through a space, collision and the controls | `ReviewCamera3D` (the player, and the review camera), `SpaceCollision`, `PlayerActions` |
+| `homes/` | **The game:** doors that open onto a home, another one each time | `HomeDoors3D`, `HomeStock` (keeps the next homes ready), `HomeSource` and `SceneHomeSource` (where homes come from) |
 | `rendering/` | **Rendering features** of the game | `Mirror3D`, `WindowGlass3D`, `RoomProbe3D`, `ZoneVisibility3D`, `GraphicsOptions` |
 | `app/` | **The start of the program,** and the project's fixed measures and names | `SanChaekSceneTree` (the main loop), `SanChaekConfig` |
 | `review/` | **Tools** for review and testing, which players don't need | `ReviewHarness` (captures, movies, performance runs and play mode), `PlayStep` and `PlayRunner`, `ColourCycler`, `SpeedTest` |

@@ -30,7 +30,6 @@
 
 #include "space_collision.h"
 
-#include "core/templates/hash_map.h"
 #include "scene/3d/mesh_instance_3d.h"
 #include "scene/3d/physics/collision_shape_3d.h"
 #include "scene/3d/physics/static_body_3d.h"
@@ -41,8 +40,6 @@ namespace {
 
 const char *const PROP_FOLDERS[] = { "res://assets/props/", "res://assets/plants/", "res://assets/characters/" };
 const char *const ARCHITECTURE_FOLDER = "res://assets/architecture/";
-
-typedef HashMap<Ref<Mesh>, Ref<ConcavePolygonShape3D>> ShapeCache;
 
 Ref<ConcavePolygonShape3D> _make_shape(const Ref<Mesh> &p_mesh, const Basis &p_basis) {
 	Ref<ConcavePolygonShape3D> shape = p_mesh->create_trimesh_shape();
@@ -61,41 +58,71 @@ Ref<ConcavePolygonShape3D> _make_shape(const Ref<Mesh> &p_mesh, const Basis &p_b
 	return shape;
 }
 
-int _add_bodies(Node *p_node, SpaceCollision::Kind p_kind, Node *p_holder, ShapeCache &r_shapes) {
-	int count = 0;
+} // namespace
+
+void SpaceCollision::Builder::_collect(Node *p_node, Kind p_kind, const Transform3D &p_to_holder, bool p_shown) {
+	if (p_node->is_in_group(OWN_BODIES)) {
+		return;
+	}
+	const Node3D *place = Object::cast_to<Node3D>(p_node);
+	// As Node3D::is_visible_in_tree() has it: only a chain of Node3Ds passes hiding on.
+	const bool shown = place == nullptr || ((p_shown || place->get_parent_node_3d() == nullptr) && place->is_visible());
 	const MeshInstance3D *instance = Object::cast_to<MeshInstance3D>(p_node);
-	if (instance != nullptr && instance->get_mesh().is_valid() && instance->is_visible_in_tree() && SpaceCollision::get_kind(p_node) == p_kind) {
-		Transform3D place = instance->get_global_transform();
+	if (instance != nullptr && shown && instance->get_mesh().is_valid() && get_kind(p_node) == p_kind) {
+		items.push_back({ instance->get_instance_id(), p_to_holder * instance->get_global_transform(), p_kind });
+	}
+	for (int i = 0; i < p_node->get_child_count(false); i++) {
+		_collect(p_node->get_child(i, false), p_kind, p_to_holder, shown);
+	}
+}
+
+void SpaceCollision::Builder::collect_below(Node3D *p_root, Kind p_kind) {
+	const Transform3D to_holder = p_root->get_global_transform().affine_inverse();
+	for (int i = 0; i < p_root->get_child_count(false); i++) {
+		_collect(p_root->get_child(i, false), p_kind, to_holder, true);
+	}
+}
+
+void SpaceCollision::Builder::collect_world(Node *p_root, Kind p_kind) {
+	const Node3D *place = Object::cast_to<Node3D>(p_root);
+	const Node3D *parent = place != nullptr ? place->get_parent_node_3d() : nullptr;
+	_collect(p_root, p_kind, Transform3D(), parent == nullptr || parent->is_visible_in_tree());
+}
+
+bool SpaceCollision::Builder::step(Node *p_holder) {
+	while (next < items.size()) {
+		const Item &item = items[next++];
+		const MeshInstance3D *instance = ObjectDB::get_instance<MeshInstance3D>(item.mesh);
+		if (instance == nullptr || instance->get_mesh().is_null()) {
+			continue;
+		}
+		Transform3D place = item.place.orthonormalized();
 		Ref<ConcavePolygonShape3D> shape;
-		if (place.basis.is_rotation()) {
-			Ref<ConcavePolygonShape3D> &shared = r_shapes[instance->get_mesh()];
+		if (item.place.basis.is_equal_approx(place.basis) && place.basis.is_rotation()) {
+			Ref<ConcavePolygonShape3D> &shared = shapes[instance->get_mesh()];
 			if (shared.is_null()) {
 				shared = _make_shape(instance->get_mesh(), Basis());
 			}
 			shape = shared;
 		} else { // Bodies can't be scaled or mirrored, so the shape is.
-			shape = _make_shape(instance->get_mesh(), place.basis);
+			shape = _make_shape(instance->get_mesh(), item.place.basis);
 			place.basis = Basis();
 		}
-		if (shape.is_valid()) {
-			CollisionShape3D *collision = memnew(CollisionShape3D);
-			collision->set_shape(shape);
-			StaticBody3D *body = memnew(StaticBody3D);
-			body->set_collision_layer(p_kind == SpaceCollision::KIND_WORLD ? SpaceCollision::LAYER_WORLD : SpaceCollision::LAYER_PROPS);
-			body->set_collision_mask(0);
-			body->set_transform(place);
-			body->add_child(collision);
-			p_holder->add_child(body);
-			count++;
+		if (shape.is_null()) {
+			continue;
 		}
+		CollisionShape3D *collision = memnew(CollisionShape3D);
+		collision->set_shape(shape);
+		StaticBody3D *body = memnew(StaticBody3D);
+		body->set_collision_layer(item.kind == KIND_WORLD ? LAYER_WORLD : LAYER_PROPS);
+		body->set_collision_mask(0);
+		body->set_transform(place);
+		body->add_child(collision);
+		p_holder->add_child(body);
+		return true;
 	}
-	for (int i = 0; i < p_node->get_child_count(false); i++) {
-		count += _add_bodies(p_node->get_child(i, false), p_kind, p_holder, r_shapes);
-	}
-	return count;
+	return false;
 }
-
-} // namespace
 
 SpaceCollision::Kind SpaceCollision::get_kind(const Node *p_mesh) {
 	const Node *source = p_mesh;
@@ -125,6 +152,11 @@ bool SpaceCollision::has_architecture(const Node *p_root) {
 }
 
 int SpaceCollision::add_bodies(Node *p_root, Kind p_kind, Node *p_holder) {
-	ShapeCache shapes;
-	return _add_bodies(p_root, p_kind, p_holder, shapes);
+	Builder builder;
+	builder.collect_world(p_root, p_kind);
+	int count = 0;
+	while (builder.step(p_holder)) {
+		count++;
+	}
+	return count;
 }

@@ -30,6 +30,7 @@
 
 #include "register_types.h"
 
+#include "colour_cycler.h"
 #include "mirror_3d.h"
 #include "review_camera_3d.h"
 #include "review_harness.h"
@@ -64,6 +65,7 @@ void initialize_sanchaek_module(ModuleInitializationLevel p_level) {
 	GDREGISTER_CLASS(WindowGlass3D);
 	GDREGISTER_CLASS(WindowProbe3D);
 	GDREGISTER_CLASS(SpeedTest);
+	GDREGISTER_CLASS(ColourCycler);
 	GDREGISTER_INTERNAL_CLASS(ReviewHarness);
 }
 

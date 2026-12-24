@@ -3004,6 +3004,16 @@ void RasterizerSceneGLES3::render_scene(const Ref<RenderSceneBuffers> &p_render_
 		RENDER_TIMESTAMP("Render 3D Transparent Pass");
 		scene_state.enable_gl_blend(true);
 
+		// The opaque pass adds shadowed lights with a blend function that ignores alpha. Start again from MIX, or an additive
+		// surface that comes first here keeps that function and is drawn without its transparency.
+		glBlendEquation(GL_FUNC_ADD);
+		if (render_data.transparent_bg) {
+			glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+		} else {
+			glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+		}
+		scene_state.current_blend_mode = GLES3::SceneShaderData::BLEND_MODE_MIX;
+
 		//Render transparent pass
 		RenderListParameters render_list_params_alpha(render_list[RENDER_LIST_ALPHA].elements.ptr(), render_list[RENDER_LIST_ALPHA].elements.size(), reverse_cull, spec_constant_base_flags, use_wireframe);
 

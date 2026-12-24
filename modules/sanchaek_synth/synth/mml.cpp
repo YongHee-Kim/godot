@@ -423,6 +423,10 @@ struct Reader {
 					s.slide_ms = float(atof(t.substr(i, j - i).c_str()));
 				}
 				i = j;
+			} else if (c == '*') { // The pedal is lifted with the new harmony and pressed again before its first note is let go.
+				i++;
+				p.controls[CTL_PEDAL].add(s.beat, 0, false);
+				p.controls[CTL_PEDAL].add(s.beat + 0.2, 1, false);
 			} else if (c == '|') {
 				i++;
 				if (meter > 0) {

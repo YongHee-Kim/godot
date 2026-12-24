@@ -137,6 +137,13 @@ TEST_CASE("[sanchaek][Synth] Controls jump, glide and follow a curve") {
 	CHECK(w.eval(s.seconds_at(12.5), 14) == doctest::Approx(30));
 	CHECK(w.eval(s.seconds_at(13.5), 14) == doctest::Approx(14));
 
+	const Score u = parse_mml("MML@ T60 * c4 d4 * e4;");
+	const sanchaek_synth::Curve &pedal = u.parts[0].controls[CTL_PEDAL];
+	CHECK(pedal.eval(0.1, 0) == 0);
+	CHECK(pedal.eval(1.9, 0) == 1);
+	CHECK(pedal.eval(2.1, 0) == 0); // Lifted at the new harmony,
+	CHECK(pedal.eval(2.3, 0) == 1); // and down again.
+
 	const Score t = parse_mml("MML@ T60 r1 T~120 r1;");
 	CHECK(t.seconds_at(4) == doctest::Approx(60.0 * 4 / 60 * Math::log(2.0)));
 }

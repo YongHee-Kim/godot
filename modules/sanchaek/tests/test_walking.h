@@ -32,6 +32,7 @@
 
 #include "../review_camera_3d.h"
 #include "../space_collision.h"
+#include "input_actions.h"
 
 #include "core/input/input.h"
 #include "core/input/input_event.h"
@@ -48,6 +49,7 @@ constexpr double TOLERANCE_M = 0.01;
 
 // A room of 8 x 8 m and 2.7 m high around the origin, with a table at x = 2 and the camera in the middle, looking along -Z.
 struct Room {
+	TestSanChaek::InputActions actions;
 	Node3D *root = nullptr;
 	MeshInstance3D *table = nullptr;
 	ReviewCamera3D *camera = nullptr;

@@ -3617,6 +3617,27 @@
 			- 8×8 = rgb(255, 255, 0) - #ffff00 - Not supported on most hardware
 			[/codeblock]
 		</member>
+		<member name="sanchaek/player/collide_with_props" type="bool" setter="" getter="" default="false">
+			Whether props are solid when walking. The default of [code]ReviewCamera3D.collide_with_props[/code].
+		</member>
+		<member name="sanchaek/player/eye_height" type="float" setter="" getter="" default="1.6">
+			Height of the eyes above the floor when walking, in metres. The default of [code]ReviewCamera3D.eye_height[/code].
+		</member>
+		<member name="sanchaek/player/fly_fast_multiplier" type="float" setter="" getter="" default="4.0">
+			How many times faster flying is while [code]player_sprint[/code] is held. The default of [code]ReviewCamera3D.fast_multiplier[/code].
+		</member>
+		<member name="sanchaek/player/fly_speed" type="float" setter="" getter="" default="1.5">
+			Flying speed in metres per second. The default of [code]ReviewCamera3D.fly_speed[/code].
+		</member>
+		<member name="sanchaek/player/mouse_sensitivity" type="float" setter="" getter="" default="0.15">
+			Degrees turned per mouse pixel while looking around. The default of [code]ReviewCamera3D.mouse_sensitivity[/code].
+		</member>
+		<member name="sanchaek/player/sprint_speed" type="float" setter="" getter="" default="4.5">
+			Sprinting speed in metres per second. The default of [code]ReviewCamera3D.sprint_speed[/code].
+		</member>
+		<member name="sanchaek/player/walk_speed" type="float" setter="" getter="" default="1.5">
+			Walking speed in metres per second. The default of [code]ReviewCamera3D.walk_speed[/code].
+		</member>
 		<member name="threading/worker_pool/low_priority_thread_ratio" type="float" setter="" getter="" default="0.3">
 			The ratio of [WorkerThreadPool]'s threads that will be reserved for low-priority tasks. For example, if 10 threads are available and this value is set to [code]0.3[/code], 3 of the worker threads will be reserved for low-priority tasks. The actual value won't exceed the number of CPU cores minus one, and if possible, at least one worker thread will be dedicated to low-priority tasks.
 		</member>

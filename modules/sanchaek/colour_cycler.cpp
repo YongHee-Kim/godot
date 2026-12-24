@@ -30,6 +30,8 @@
 
 #include "colour_cycler.h"
 
+#include "player_actions.h"
+
 #include "core/config/engine.h"
 #include "core/input/input_event.h"
 #include "core/object/class_db.h"
@@ -56,7 +58,10 @@ void ColourCycler::_apply() {
 
 void ColourCycler::_notification(int p_what) {
 	if (p_what == NOTIFICATION_READY) {
-		set_process_unhandled_key_input(!Engine::get_singleton()->is_editor_hint());
+		if (!Engine::get_singleton()->is_editor_hint()) {
+			set_process_unhandled_input(true);
+			PlayerActions::warn_missing("ColourCycler", { "review_colour_all", "review_colour_1", "review_colour_2", "review_colour_3", "review_colour_4" });
+		}
 	}
 }
 
@@ -92,23 +97,17 @@ void ColourCycler::step(int p_zone) {
 	_apply();
 }
 
-void ColourCycler::unhandled_key_input(const Ref<InputEvent> &p_event) {
-	const Ref<InputEventKey> key = p_event;
-	if (key.is_null() || !key->is_pressed() || key->is_echo() || !key->is_command_or_control_pressed() || key->is_alt_pressed()) {
-		return;
+// Zone 0 stands for all zones.
+static const char *const ZONE_ACTIONS[] = { "review_colour_all", "review_colour_1", "review_colour_2", "review_colour_3", "review_colour_4" };
+
+void ColourCycler::unhandled_input(const Ref<InputEvent> &p_event) {
+	for (int zone = 0; zone <= MAX_ZONES; zone++) {
+		if (PlayerActions::is_press(p_event, ZONE_ACTIONS[zone])) {
+			step(zone);
+			get_viewport()->set_input_as_handled();
+			return;
+		}
 	}
-	// The place of the key counts, because some keyboards need Shift for digits.
-	const Key code = key->get_physical_keycode();
-	int zone = -1;
-	if (code >= Key::KEY_0 && code <= Key::KEY_4) {
-		zone = int(code) - int(Key::KEY_0);
-	} else if (code >= Key::KP_0 && code <= Key::KP_4) {
-		zone = int(code) - int(Key::KP_0);
-	} else {
-		return;
-	}
-	step(zone);
-	get_viewport()->set_input_as_handled();
 }
 
 void ColourCycler::_bind_methods() {

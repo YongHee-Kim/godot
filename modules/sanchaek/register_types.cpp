@@ -57,6 +57,8 @@ void initialize_sanchaek_module(ModuleInitializationLevel p_level) {
 		return;
 	}
 
+	ReviewCamera3D::define_settings();
+
 	GDREGISTER_CLASS(SanChaekConfig);
 	GDREGISTER_CLASS(ReviewCamera3D);
 	GDREGISTER_CLASS(SanChaekSceneTree);

@@ -30,10 +30,12 @@
 
 #include "speed_test.h"
 
+#include "player_actions.h"
 #include "review_camera_3d.h"
 
 #include "core/config/engine.h"
 #include "core/input/input_event.h"
+#include "core/input/input_map.h"
 #include "core/io/file_access.h"
 #include "core/math/math_funcs.h"
 #include "core/object/class_db.h"
@@ -256,6 +258,15 @@ String SpeedTest::_report() const {
 	return text;
 }
 
+// The first thing the Input Map has for the action, for the text on screen.
+static String _key_of(const StringName &p_action) {
+	const List<Ref<InputEvent>> *events = InputMap::get_singleton()->action_get_events(p_action);
+	if (events == nullptr || events->is_empty()) {
+		return "(no key)";
+	}
+	return events->front()->get()->as_text().get_slice(" - ", 0).trim_suffix(" (Physical)");
+}
+
 void SpeedTest::_finish() {
 	const String report = _report();
 	print_line(report);
@@ -272,7 +283,7 @@ void SpeedTest::_finish() {
 		get_tree()->quit(saved ? 0 : 1);
 	}
 
-	status->set_text((saved ? "Finished. Saved to " + path : String("Finished, but the results could not be saved.")) + "\nEsc: close     R: run again");
+	status->set_text((saved ? "Finished. Saved to " + path : String("Finished, but the results could not be saved.")) + "\n" + _key_of("speed_test_quit") + ": close     " + _key_of("speed_test_restart") + ": run again");
 	GridContainer *grid = memnew(GridContainer);
 	const Vector<PackedStringArray> rows = _table();
 	grid->set_columns(rows[0].size());
@@ -289,14 +300,10 @@ void SpeedTest::_finish() {
 	table = grid;
 }
 
-void SpeedTest::unhandled_key_input(const Ref<InputEvent> &p_event) {
-	const Ref<InputEventKey> key = p_event;
-	if (key.is_null() || !key->is_pressed() || key->is_echo()) {
-		return;
-	}
-	if (key->get_keycode() == Key::ESCAPE) {
+void SpeedTest::unhandled_input(const Ref<InputEvent> &p_event) {
+	if (PlayerActions::is_press(p_event, SNAME("speed_test_quit"))) {
 		get_tree()->quit();
-	} else if (key->get_keycode() == Key::R) {
+	} else if (PlayerActions::is_press(p_event, SNAME("speed_test_restart"))) {
 		_start();
 	}
 }
@@ -329,7 +336,8 @@ void SpeedTest::_notification(int p_what) {
 			_build_overlay();
 			counter_start_usec = OS::get_singleton()->get_ticks_usec();
 			set_process(true);
-			set_process_unhandled_key_input(true);
+			set_process_unhandled_input(true);
+			PlayerActions::warn_missing("SpeedTest", { "speed_test_restart", "speed_test_quit" });
 			_start();
 		} break;
 		case NOTIFICATION_PROCESS: {

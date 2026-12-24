@@ -31,6 +31,7 @@
 #pragma once
 
 #include "../colour_cycler.h"
+#include "input_actions.h"
 
 #include "core/input/input_event.h"
 #include "scene/3d/mesh_instance_3d.h"
@@ -55,6 +56,7 @@ inline Vector4 numbers(const Variant &p_paint) {
 }
 
 TEST_CASE("[SceneTree][sanchaek] Ctrl and a digit step the colours of every object, zone by zone") {
+	const TestSanChaek::InputActions actions;
 	Node3D *scene = memnew(Node3D);
 	// A chair with two zones, and a lamp of two meshes with one.
 	MeshInstance3D *chair = memnew(MeshInstance3D);

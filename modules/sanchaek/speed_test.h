@@ -43,7 +43,8 @@ class VBoxContainer;
 // the FPS cap are off, and the window is 1920x1080 without a border. Each scene warms up, then its ReviewCamera3D
 // walks its path for `seconds`. Every second round runs backwards (A B C, C B A), so that a machine that gets
 // warmer and slower doesn't put the last scene at a disadvantage. The results are also saved as text next to the
-// program. Esc closes it and R starts again.
+// program. The action `speed_test_quit` closes
+// it and `speed_test_restart` starts again.
 //
 // User arguments, for automated runs: --speed-test-seconds=<s> and --speed-test-quit (close at the end).
 class SpeedTest : public Node {
@@ -109,7 +110,7 @@ protected:
 	static void _bind_methods();
 
 public:
-	virtual void unhandled_key_input(const Ref<InputEvent> &p_event) override;
+	virtual void unhandled_input(const Ref<InputEvent> &p_event) override;
 
 	void set_scenes(const Array &p_scenes);
 	Array get_scenes() const;

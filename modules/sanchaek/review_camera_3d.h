@@ -44,12 +44,13 @@ class Path3D;
 // - Path playback: deterministic travel along `review_path` (a Path3D). The pose at time `t`
 //   depends only on `t` (`sample_transform`), so Movie Maker runs at a fixed FPS give the same
 //   frames every time, and perf runs follow the same route.
-// - Walking (when not playing and this is the current camera, never in the editor): hold the right
-//   mouse button to look, WASD to walk, Shift to sprint, Q/E to lower/raise the eyes. Walls, floors
-//   and ceilings are solid (SpaceCollision); props are only with `collide_with_props`.
-// - Flying, through everything: the same keys, with Q/E for down/up, Shift to go faster and the
-//   mouse wheel to change speed.
-// F switches between walking and flying, and P starts/stops path playback. By default the camera walks
+// - Walking (when not playing and this is the current camera, never in the editor): hold
+//   `player_look` to look, walk with `player_forward` and its siblings, `player_sprint`, and lower
+//   or raise the eyes with `player_down` and `player_up`. Walls, floors and ceilings are solid
+//   (SpaceCollision); props are only with `collide_with_props`.
+// - Flying, through everything: the same actions, with `player_fly_faster` and `player_fly_slower`.
+// `player_toggle_fly` switches between walking and flying, and `review_toggle_ride` starts/stops path
+// playback. The keys are in the project's Input Map, and the speeds in its settings. By default the camera walks
 // in spaces (scenes with architecture) and flies elsewhere. Collision is made when the first step is
 // taken, so captures, movies and perf runs never have any.
 class ReviewCamera3D : public Camera3D {
@@ -206,6 +207,9 @@ public:
 	void fly(const Vector3 &p_local_direction, double p_delta, bool p_fast);
 	// `p_mouse_relative` in pixels; +x turns right, +y looks down.
 	void look(const Vector2 &p_mouse_relative);
+
+	// Registers the speeds as project settings. A new camera takes them as its defaults.
+	static void define_settings();
 
 	ReviewCamera3D();
 };

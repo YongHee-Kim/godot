@@ -30,9 +30,11 @@
 
 #include "review_camera_3d.h"
 
+#include "player_actions.h"
 #include "space_collision.h"
 
 #include "core/config/engine.h"
+#include "core/config/project_settings.h"
 #include "core/input/input.h"
 #include "core/input/input_event.h"
 #include "core/math/math_funcs.h"
@@ -52,7 +54,7 @@ namespace {
 
 constexpr double MIN_FLY_SPEED = 0.05;
 constexpr double MAX_FLY_SPEED = 50.0;
-constexpr double WHEEL_SPEED_STEP = 1.25;
+constexpr double FLY_SPEED_STEP = 1.25;
 constexpr double GRAVITY = 9.8;
 constexpr double FLOOR_SEARCH = 20.0; // How far below the eyes a floor may be to start walking on it.
 
@@ -72,7 +74,25 @@ Basis _level_basis_facing(const Vector3 &p_forward) {
 
 } // namespace
 
+void ReviewCamera3D::define_settings() {
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "sanchaek/player/walk_speed", PROPERTY_HINT_RANGE, "0,20,0.01,suffix:m/s"), 1.5);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "sanchaek/player/sprint_speed", PROPERTY_HINT_RANGE, "0,20,0.01,suffix:m/s"), 4.5);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "sanchaek/player/eye_height", PROPERTY_HINT_RANGE, "0.4,3,0.01,suffix:m"), 1.6);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "sanchaek/player/fly_speed", PROPERTY_HINT_RANGE, "0.05,50,0.01,suffix:m/s"), 1.5);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "sanchaek/player/fly_fast_multiplier", PROPERTY_HINT_RANGE, "1,20,0.1"), 4.0);
+	GLOBAL_DEF_BASIC(PropertyInfo(Variant::FLOAT, "sanchaek/player/mouse_sensitivity", PROPERTY_HINT_RANGE, U"0,2,0.001,suffix:°/px"), 0.15);
+	GLOBAL_DEF_BASIC("sanchaek/player/collide_with_props", false);
+}
+
 ReviewCamera3D::ReviewCamera3D() {
+	set_walk_speed(GLOBAL_GET("sanchaek/player/walk_speed"));
+	set_sprint_speed(GLOBAL_GET("sanchaek/player/sprint_speed"));
+	set_eye_height(GLOBAL_GET("sanchaek/player/eye_height"));
+	current_eye_height = eye_height;
+	set_fly_speed(GLOBAL_GET("sanchaek/player/fly_speed"));
+	set_fast_multiplier(GLOBAL_GET("sanchaek/player/fly_fast_multiplier"));
+	set_mouse_sensitivity(GLOBAL_GET("sanchaek/player/mouse_sensitivity"));
+	set_collide_with_props(GLOBAL_GET("sanchaek/player/collide_with_props"));
 }
 
 // --- Properties ------------------------------------------------------------------------------
@@ -511,25 +531,25 @@ void ReviewCamera3D::_process_free_fly(double p_delta) {
 		return;
 	}
 	Vector3 direction;
-	if (input->is_physical_key_pressed(Key::W)) {
+	if (PlayerActions::is_held(SNAME("player_forward"))) {
 		direction.z -= 1.0;
 	}
-	if (input->is_physical_key_pressed(Key::S)) {
+	if (PlayerActions::is_held(SNAME("player_back"))) {
 		direction.z += 1.0;
 	}
-	if (input->is_physical_key_pressed(Key::A)) {
+	if (PlayerActions::is_held(SNAME("player_left"))) {
 		direction.x -= 1.0;
 	}
-	if (input->is_physical_key_pressed(Key::D)) {
+	if (PlayerActions::is_held(SNAME("player_right"))) {
 		direction.x += 1.0;
 	}
-	if (input->is_physical_key_pressed(Key::E)) {
+	if (PlayerActions::is_held(SNAME("player_up"))) {
 		direction.y += 1.0;
 	}
-	if (input->is_physical_key_pressed(Key::Q)) {
+	if (PlayerActions::is_held(SNAME("player_down"))) {
 		direction.y -= 1.0;
 	}
-	const bool fast = input->is_physical_key_pressed(Key::SHIFT);
+	const bool fast = PlayerActions::is_held(SNAME("player_sprint"));
 	if (standing && !get_global_position().is_equal_approx(walked_to)) {
 		standing = false; // The ride along the path, or something else, has moved the camera.
 	}
@@ -549,8 +569,7 @@ void ReviewCamera3D::unhandled_input(const Ref<InputEvent> &p_event) {
 		return;
 	}
 
-	const Ref<InputEventKey> key = p_event;
-	if (key.is_valid() && key->is_pressed() && !key->is_echo() && key->get_physical_keycode() == Key::P) {
+	if (PlayerActions::is_press(p_event, SNAME("review_toggle_ride"))) {
 		if (playing) {
 			stop_playback();
 		} else if (has_valid_review_path()) {
@@ -564,7 +583,7 @@ void ReviewCamera3D::unhandled_input(const Ref<InputEvent> &p_event) {
 		return;
 	}
 
-	if (key.is_valid() && key->is_pressed() && !key->is_echo() && key->get_physical_keycode() == Key::F) {
+	if (PlayerActions::is_press(p_event, SNAME("player_toggle_fly"))) {
 		if (is_walking()) {
 			set_move_mode(MOVE_FLY);
 		} else if (_stand()) {
@@ -576,21 +595,25 @@ void ReviewCamera3D::unhandled_input(const Ref<InputEvent> &p_event) {
 		return;
 	}
 
-	const Ref<InputEventMouseButton> button = p_event;
-	if (button.is_valid()) {
-		if (button->get_button_index() == MouseButton::RIGHT) {
-			if (button->is_pressed()) {
-				_sync_fly_angles_from_transform();
-			}
-			_set_looking(button->is_pressed());
-			get_viewport()->set_input_as_handled();
-		} else if (button->is_pressed() && button->get_button_index() == MouseButton::WHEEL_UP) {
-			set_fly_speed(fly_speed * WHEEL_SPEED_STEP);
-			get_viewport()->set_input_as_handled();
-		} else if (button->is_pressed() && button->get_button_index() == MouseButton::WHEEL_DOWN) {
-			set_fly_speed(fly_speed / WHEEL_SPEED_STEP);
-			get_viewport()->set_input_as_handled();
-		}
+	if (PlayerActions::is_press(p_event, SNAME("player_look"))) {
+		_sync_fly_angles_from_transform();
+		_set_looking(true);
+		get_viewport()->set_input_as_handled();
+		return;
+	}
+	if (PlayerActions::is_release(p_event, SNAME("player_look"))) {
+		_set_looking(false);
+		get_viewport()->set_input_as_handled();
+		return;
+	}
+	if (PlayerActions::is_press(p_event, SNAME("player_fly_faster"))) {
+		set_fly_speed(fly_speed * FLY_SPEED_STEP);
+		get_viewport()->set_input_as_handled();
+		return;
+	}
+	if (PlayerActions::is_press(p_event, SNAME("player_fly_slower"))) {
+		set_fly_speed(fly_speed / FLY_SPEED_STEP);
+		get_viewport()->set_input_as_handled();
 		return;
 	}
 
@@ -610,6 +633,7 @@ void ReviewCamera3D::_notification(int p_what) {
 			if (!Engine::get_singleton()->is_editor_hint()) {
 				set_process_internal(true);
 				set_process_unhandled_input(true);
+				PlayerActions::warn_missing("ReviewCamera3D", { "player_forward", "player_back", "player_left", "player_right", "player_sprint", "player_up", "player_down", "player_look", "player_toggle_fly", "player_fly_faster", "player_fly_slower", "review_toggle_ride" });
 			}
 		} break;
 		case NOTIFICATION_INTERNAL_PROCESS: {

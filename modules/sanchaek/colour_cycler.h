@@ -32,8 +32,8 @@
 
 #include "scene/main/node.h"
 
-// Steps through the colours of painted objects while a scene runs: Ctrl+1 to Ctrl+4 change one colour zone of every
-// object, and Ctrl+0 changes all zones (G01-F15-T06). For review scenes; it does nothing in the editor.
+// Steps through the colours of painted objects while a scene runs: the actions `review_colour_1` to `review_colour_4`
+// change one colour zone of every object, and `review_colour_all` changes all zones (G01-F15-T06). For review scenes; it does nothing in the editor.
 //
 // `objects` maps the path of an object, seen from this node, to three numbers for each of its zones: the number of the
 // first shade of the zone's range, how many shades the range has, and which of them (from 0) is the object's own colour.
@@ -64,5 +64,5 @@ public:
 	void step(int p_zone);
 	Vector4 get_paint(const NodePath &p_object) const;
 
-	virtual void unhandled_key_input(const Ref<InputEvent> &p_event) override;
+	virtual void unhandled_input(const Ref<InputEvent> &p_event) override;
 };

@@ -171,8 +171,8 @@ TEST_CASE("[SceneTree][sanchaek] F switches between walking and flying") {
 	CHECK(is_at(room.hold({ Key::W }, 4.0), Vector3(0, 1.6, -6))); // Through the wall.
 	room.press(Key::F);
 	CHECK_FALSE(room.camera->is_walking()); // There is nothing to stand on out there.
-	room.hold({ Key::S }, 2.0);
-	room.hold({ Key::E }, 0.5);
+	(void)room.hold({ Key::S }, 2.0);
+	(void)room.hold({ Key::E }, 0.5);
 	room.press(Key::F);
 	CHECK(room.camera->is_walking());
 	CHECK(is_at(room.camera->get_global_position(), Vector3(0, 1.6, -3)));
